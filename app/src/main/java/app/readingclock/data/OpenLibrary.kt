@@ -1,15 +1,30 @@
 package app.readingclock.data
 
+import app.readingclock.domain.Languages
 import app.readingclock.domain.TotalPages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** [totalPages] is the median over the work's editions; [isbn] is that of any one of them. */
-data class SearchResult(val title: String, val author: String, val isbn: String?, val coverUrl: String?, val totalPages: Int? = null)
+/**
+ * [totalPages] is the median over the work's editions; [isbn] is that of any one of them. [language] is
+ * only there when all of them are in one: a longer list has every translation in it.
+ */
+data class SearchResult(
+    val title: String,
+    val author: String,
+    val isbn: String?,
+    val coverUrl: String?,
+    val totalPages: Int? = null,
+    val language: String? = null,
+)
+
+/** What Open Library knows of one edition. */
+data class Edition(val title: String, val totalPages: Int?, val language: String?)
 
 /** Book search against Open Library. */
 object OpenLibrary {
@@ -51,7 +66,7 @@ object OpenLibrary {
     }
 
     private suspend fun searchUrl(query: String): List<SearchResult> = withContext(Dispatchers.IO) {
-        val url = URL("https://openlibrary.org/search.json?$query&fields=key,title,author_name,isbn,cover_i,number_of_pages_median&limit=10")
+        val url = URL("https://openlibrary.org/search.json?$query&fields=key,title,author_name,isbn,cover_i,number_of_pages_median,language&limit=10")
         val conn = url.openConnection() as HttpURLConnection
         try {
             conn.setRequestProperty("User-Agent", USER_AGENT)
@@ -77,22 +92,25 @@ object OpenLibrary {
             }
             val cover = doc.optLong("cover_i", 0L).takeIf { it > 0 }
                 ?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" }
-            SearchResult(title, author, isbn, cover, TotalPages.fromData(doc.optInt("number_of_pages_median")))
+            SearchResult(
+                title, author, isbn, cover, TotalPages.fromData(doc.optInt("number_of_pages_median")),
+                doc.optJSONArray("language").only { it as? String },
+            )
         }
     }
 
     /**
-     * The page count of the edition with this ISBN; null if Open Library doesn't know the ISBN or has
-     * no usable count. Throws when there is no proper answer. The address redirects to the edition.
+     * The edition with this ISBN; null if Open Library doesn't know it. Throws when there is no proper
+     * answer. The address redirects to the edition.
      */
-    suspend fun pagesByIsbn(isbn: String): Int? = withContext(Dispatchers.IO) {
+    suspend fun edition(isbn: String): Edition? = withContext(Dispatchers.IO) {
         val conn = URL("https://openlibrary.org/isbn/$isbn.json").openConnection() as HttpURLConnection
         try {
             conn.setRequestProperty("User-Agent", USER_AGENT)
             conn.connectTimeout = 8000
             conn.readTimeout = 15000
             when (val code = conn.responseCode) {
-                in 200..299 -> parseEditionPages(conn.inputStream.bufferedReader().use { it.readText() })
+                in 200..299 -> parseEdition(conn.inputStream.bufferedReader().use { it.readText() })
                 HttpURLConnection.HTTP_NOT_FOUND -> null
                 else -> throw java.io.IOException("HTTP $code")
             }
@@ -101,8 +119,16 @@ object OpenLibrary {
         }
     }
 
-    fun parseEditionPages(json: String): Int? {
+    fun parseEdition(json: String): Edition {
         val edition = JSONObject(json)
-        return TotalPages.fromData(edition.optInt("number_of_pages"), edition.optString("physical_format"))
+        return Edition(
+            title = edition.optString("title"),
+            totalPages = TotalPages.fromData(edition.optInt("number_of_pages"), edition.optString("physical_format")),
+            language = edition.optJSONArray("languages").only { (it as? JSONObject)?.optString("key") },
+        )
     }
+
+    /** The one language in a list, or null when there are none or several, or it isn't one the app has. */
+    private fun JSONArray?.only(code: (Any) -> String?): String? =
+        if (this == null || length() != 1) null else Languages.fromCatalogue(code(get(0)))
 }

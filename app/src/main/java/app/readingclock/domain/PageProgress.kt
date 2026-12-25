@@ -2,6 +2,7 @@ package app.readingclock.domain
 
 import app.readingclock.data.Book
 import app.readingclock.data.BookStatus
+import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 
 /**
@@ -105,6 +106,47 @@ object Pages {
         val pages = (total - (StartPage.known(book) ?: StartPage.FIRST)).toLong()
         val ms = p.ms + p.pendingMs
         return if (enough(pages, ms)) hourly(pages, ms).takeIf { it <= MAX_GUESSED_PER_HOUR } else null
+    }
+
+    /**
+     * The pages read on each reading day, over all books and all their reads. Fractions are kept, so
+     * that months and years add up; round only what is shown.
+     *
+     * The pages between two noted pages are shared out over the sessions between them, by time. Two
+     * things are guesses, and are left out above [MAX_GUESSED_PER_HOUR], when much of the book clearly
+     * wasn't timed: that a book without a start page was begun at the beginning, and that the time after
+     * the last note of a finished book took the reader to its last page. The second also covers a
+     * finished book without any notes. Adjustments have no part in this, as in the pace.
+     */
+    fun readByDay(books: List<Book>, past: List<PastRead>, sessions: List<Session>): Map<String, Double> {
+        val days = HashMap<String, Double>()
+        val byRead = sessions.filter { it.bookId != null && it.endEpochMs != null }.groupBy { it.bookId to it.readId }
+        books.flatMap { Reads.of(it, past) }.forEach { read ->
+            val own = byRead[read.book.id to read.readId]?.sortedBy { it.startEpochMs } ?: return@forEach
+            val waiting = ArrayList<Session>()
+            fun ms(s: Session) = (s.endEpochMs!! - s.startEpochMs).coerceAtLeast(0)
+            fun share(pages: Int, guess: Boolean) {
+                val total = waiting.sumOf(::ms)
+                if (pages > 0 && !(guess && pages * 3_600_000.0 > MAX_GUESSED_PER_HOUR * total.toDouble())) {
+                    if (total == 0L) days.merge(waiting.last().dayKey, pages.toDouble(), Double::plus)
+                    else waiting.forEach { days.merge(it.dayKey, pages.toDouble() * ms(it) / total, Double::plus) }
+                }
+                waiting.clear()
+            }
+            var known = read.book.startPage
+            own.forEach { s ->
+                waiting += s
+                val page = s.endPage ?: return@forEach
+                // Going back is not reading, as in the pace.
+                share(page - (known ?: StartPage.FIRST), guess = known == null)
+                known = page
+            }
+            val total = TotalPages.known(read.book)
+            if (read.book.status == BookStatus.FINISHED && total != null && waiting.isNotEmpty()) {
+                share(total - (known ?: StartPage.FIRST), guess = true)
+            }
+        }
+        return days
     }
 
     private fun hourly(pages: Long, ms: Long) = Math.round(pages * 3_600_000.0 / ms).toInt().coerceAtLeast(1)

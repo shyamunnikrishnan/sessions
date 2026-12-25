@@ -9,8 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -18,7 +22,10 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.readingclock.R
+import app.readingclock.ReadingClockApp
 import app.readingclock.data.ThemeMode
+import app.readingclock.domain.Accent
+import app.readingclock.domain.Ground
 
 /** Colour tokens shared with the tall widget. */
 @Immutable
@@ -33,31 +40,36 @@ data class Tokens(
     val onAccent: Color,
     val ringPaused: Color,
     val isDark: Boolean,
-)
+) {
+    /** What colours are checked against in this mode. */
+    val ground: Ground get() = if (isDark) Ground.DARK else Ground.LIGHT
+
+    fun with(accent: Accent): Tokens = copy(accent = Color(accent.on(ground)))
+}
 
 val DarkTokens = Tokens(
-    surface = Color(0xFF1C1714),
-    surfaceElevated = Color(0xFF2A231F),
-    ringTrack = Color(0xFF3B322C),
+    surface = Color(Ground.DARK.surface),
+    surfaceElevated = Color(Ground.DARK.surfaceElevated),
+    ringTrack = Color(Ground.DARK.ringTrack),
     inkPrimary = Color(0xFFF5EFE8),
     inkSecondary = Color(0xFFABA097),
     tickMark = Color(0xFF72665D),
-    accent = Color(0xFFEC7854),
-    onAccent = Color(0xFF1C1714),
-    ringPaused = Color(0xFF7A6D63),
+    accent = Color(Accent.ORANGE.dark),
+    onAccent = Color(Ground.DARK.onAccent),
+    ringPaused = Color(Ground.DARK.ringPaused),
     isDark = true,
 )
 
 val LightTokens = Tokens(
-    surface = Color(0xFFF6F2EB),
-    surfaceElevated = Color(0xFFEAE2D6),
-    ringTrack = Color(0xFFDDD4C6),
+    surface = Color(Ground.LIGHT.surface),
+    surfaceElevated = Color(Ground.LIGHT.surfaceElevated),
+    ringTrack = Color(Ground.LIGHT.ringTrack),
     inkPrimary = Color(0xFF2B211A),
     inkSecondary = Color(0xFF665A51),
     tickMark = Color(0xFF9B8E83),
-    accent = Color(0xFFBD4B26),
-    onAccent = Color(0xFFFDFBF8),
-    ringPaused = Color(0xFF968A7E),
+    accent = Color(Accent.ORANGE.light),
+    onAccent = Color(Ground.LIGHT.onAccent),
+    ringPaused = Color(Ground.LIGHT.ringPaused),
     isDark = false,
 )
 
@@ -114,7 +126,9 @@ fun isDarkTheme(mode: ThemeMode): Boolean = when (mode) {
 
 @Composable
 fun ReadingClockTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val t = if (dark) DarkTokens else LightTokens
+    val accents = (LocalContext.current.applicationContext as ReadingClockApp).accents
+    val accent by remember { accents.observe() }.collectAsState(initial = accents.last)
+    val t = (if (dark) DarkTokens else LightTokens).with(accent)
     val scheme = if (dark) {
         darkColorScheme(
             primary = t.accent, onPrimary = t.onAccent,
@@ -128,7 +142,7 @@ fun ReadingClockTheme(dark: Boolean, content: @Composable () -> Unit) {
             outline = t.tickMark, outlineVariant = t.ringTrack,
             secondaryContainer = t.surfaceElevated, onSecondaryContainer = t.inkPrimary,
             inverseSurface = t.inkPrimary, inverseOnSurface = t.surface,
-            inversePrimary = LightTokens.accent,
+            inversePrimary = Color(accent.light),
         )
     } else {
         lightColorScheme(
@@ -143,7 +157,7 @@ fun ReadingClockTheme(dark: Boolean, content: @Composable () -> Unit) {
             outline = t.tickMark, outlineVariant = t.ringTrack,
             secondaryContainer = t.surfaceElevated, onSecondaryContainer = t.inkPrimary,
             inverseSurface = t.inkPrimary, inverseOnSurface = t.surface,
-            inversePrimary = DarkTokens.accent,
+            inversePrimary = Color(accent.dark),
         )
     }
     // Every Material style maps onto the three body sizes, so stock components never go below 13sp.

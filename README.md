@@ -22,7 +22,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
   <img src="docs/images/widgets.png" width="24%" alt="The widgets on a home screen">
   <img src="docs/images/today.png" width="24%" alt="Today: the clock and the books being read">
   <img src="docs/images/summary.png" width="24%" alt="The summary of a finished book">
-  <img src="docs/images/report.png" width="24%" alt="A yearly report">
+  <img src="docs/images/stats.png" width="24%" alt="Stats for a year">
 </p>
 
 ## Features
@@ -45,13 +45,14 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 **Looking back**
 - History by week and month, down to each session, which you can edit.
 - A summary when you finish a book: time, days, sessions and pages an hour.
-- Monthly and yearly reports.
+- Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.
+- A short report for each month.
 
 **Your data stays yours**
 - Save everything to one file, or let the app save a weekly copy to a folder you choose.
 - Export your days and sessions as CSV.
 
-It follows your light or dark theme and works with large text.
+It follows your light or dark theme, works with large text, and takes its accent colour from your current book's cover or from a colour you pick.
 
 ## Download
 
@@ -69,7 +70,7 @@ To check that an APK is genuine, its signing certificate has this SHA-256 finger
 
 Your reading history is stored on your phone. The app has no analytics and no server of its own. It uses the internet only for this:
 
-- **Open Library** receives what you search for, and the title, author or ISBN of a book when the app looks up its cover or page count.
+- **Open Library** receives what you search for, and the title, author or ISBN of a book when the app looks up its cover, page count or language.
 - **Goodreads** opens in your browser when you tap one of its links. The app sends nothing in the background.
 
 If Android's own backup is switched on, your phone may include the app's data in it.

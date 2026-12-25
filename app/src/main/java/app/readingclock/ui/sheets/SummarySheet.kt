@@ -32,12 +32,12 @@ import app.readingclock.ui.theme.tokens
 
 /**
  * What a book's reading came to: shown once when it is finished, and from its menu afterwards.
- * [reads] has at least one read, oldest first. It opens on the latest.
+ * [reads] has at least one read, oldest first. It opens on the one numbered [open], else on the latest.
  */
 @Composable
-fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)?, onDismiss: () -> Unit) {
+fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)?, open: Int? = null, onDismiss: () -> Unit) {
     val t = tokens
-    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+    var picked by rememberSaveable { mutableStateOf(open) }
     val read = reads.firstOrNull { it.number == picked } ?: reads.last()
     val summary = read.summary
     AppSheet(onDismiss) {

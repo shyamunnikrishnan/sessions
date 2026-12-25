@@ -207,6 +207,7 @@ class Backup(
         prefs.setPagePrompt(s.pagePrompt)
         prefs.setTimeLeftAfterMinutes(s.timeLeftAfterMinutes)
         prefs.setTimeLeftEnabled(s.timeLeftEnabled)
+        prefs.setAccent(s.accentSource, s.accentColor)
         prefs.setActiveBookId(s.activeBookId)
     }
 }

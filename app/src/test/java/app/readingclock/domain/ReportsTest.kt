@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -17,7 +18,7 @@ import java.time.ZonedDateTime
 class ReportsTest {
     private val zone = ZoneId.of("Asia/Kolkata")
     private val today = "2026-12-25"
-    private val december = ReportPeriod(2026, 12)
+    private val december = YearMonth.of(2026, 12)
 
     private fun at(year: Int, month: Int, day: Int, hour: Int) =
         ZonedDateTime.of(year, month, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
@@ -28,7 +29,7 @@ class ReportsTest {
         Book(id, "Book $id", spineColor = "#A94F35", status = status, createdEpochMs = id, finishedEpochMs = finished)
 
     private fun report(
-        period: ReportPeriod,
+        month: YearMonth,
         sessions: List<Session>,
         adjustments: List<Adjustment> = emptyList(),
         books: List<Book> = listOf(book(1), book(2)),
@@ -38,9 +39,15 @@ class ReportsTest {
         now: Long = 0,
         past: List<PastRead> = emptyList(),
     ) = Reports.of(
-        period, todayKey, History.dayTotals(sessions, adjustments, now), goals, goal, books, sessions, adjustments,
-        Reports.finishes(books, past, zone, 4), now,
+        month, todayKey, History.dayTotals(sessions, adjustments, now), goals, goal, books, sessions, adjustments,
+        Reports.finishes(books, past, zone, 4), zone, now,
     )
+
+    private fun stats(year: Int?, sessions: List<Session>, books: List<Book> = listOf(book(1), book(2)), goals: Map<String, Long> = emptyMap(), goal: Long = 0, todayKey: String = today, now: Long = 0) =
+        Stats.of(
+            year, todayKey, History.dayTotals(sessions, emptyList(), now), goals, goal, books, sessions, emptyList(),
+            Reports.finishes(books, emptyList(), zone, 4), emptyMap(), DayOfWeek.MONDAY, zone, now,
+        )
 
     @Test fun `a month adds up only its own days`() {
         val r = report(
@@ -59,12 +66,11 @@ class ReportsTest {
         assertEquals(70 * 60L, r.longestDay!!.seconds)
         assertEquals(listOf(2L to 60 * 60L, 1L to 30 * 60L), r.books.map { it.book.id to it.seconds })
         assertEquals(2L, r.mostRead!!.id)
-        assertTrue(r.months.isEmpty())
         assertFalse(r.soFar)
     }
 
     @Test fun `a year has twelve months that add up to it`() {
-        val r = report(ReportPeriod(2026), listOf(session(1, "2025-12-31", 9), session(2, "2026-02-01", 60), session(3, "2026-12-24", 30)))!!
+        val r = stats(2026, listOf(session(1, "2025-12-31", 9), session(2, "2026-02-01", 60), session(3, "2026-12-24", 30)))
         assertEquals((1..12).map { YearMonth.of(2026, it) }, r.months.map { it.month })
         assertEquals(r.seconds, r.months.sumOf { it.seconds })
         assertEquals(3600L, r.months[1].seconds)
@@ -111,8 +117,8 @@ class ReportsTest {
         assertEquals(listOf(2L to "2026-12-31", 1L to "2027-01-01"), Reports.finishes(books, emptyList(), zone, 4).map { it.book.id to it.dayKey })
         assertEquals(listOf("2027-01-01", "2027-01-01"), Reports.finishes(books, emptyList(), zone, 0).map { it.dayKey })
         val sessions = listOf(session(1, "2026-12-31", 60), session(2, "2027-01-01", 10))
-        assertEquals(listOf(2L), report(ReportPeriod(2026), sessions, books = books, todayKey = "2027-01-01")!!.finishes.map { it.book.id })
-        assertEquals(listOf(1L), report(ReportPeriod(2027, 1), sessions, books = books, todayKey = "2027-01-01")!!.finishes.map { it.book.id })
+        assertEquals(listOf(2L), stats(2026, sessions, books = books, todayKey = "2027-01-01").finishes.map { it.book.id })
+        assertEquals(listOf(1L), report(YearMonth.of(2027, 1), sessions, books = books, todayKey = "2027-01-01")!!.finishes.map { it.book.id })
     }
 
     @Test fun `every finish of a book counts, in the month and year it happened`() {
@@ -133,22 +139,25 @@ class ReportsTest {
     @Test fun `a running session counts, and keeps the old year going past the reset hour`() {
         val start = at(2027, 1, 1, 1)
         val running = Session(1, "2026-12-31", 1, start, null)
-        val r = report(ReportPeriod(2026), listOf(running), todayKey = "2027-01-01", now = start + 4 * 3600_000L)!!
+        val r = report(december, listOf(running), todayKey = "2027-01-01", now = start + 4 * 3600_000L)!!
         assertEquals(4 * 3600L, r.seconds)
         assertTrue(r.soFar)
-        assertNull(report(ReportPeriod(2027), listOf(running), todayKey = "2027-01-01", now = start + 4 * 3600_000L))
+        assertNull(report(YearMonth.of(2027, 1), listOf(running), todayKey = "2027-01-01", now = start + 4 * 3600_000L))
+        assertTrue(stats(2026, listOf(running), todayKey = "2027-01-01", now = start + 4 * 3600_000L).soFar)
+        assertTrue(stats(2027, listOf(running), todayKey = "2027-01-01", now = start + 4 * 3600_000L).isEmpty)
     }
 
     @Test fun `goals count only days that had one`() {
         val sessions = listOf(session(1, "2026-11-29", 60), session(2, "2026-12-24", 60))
-        val r = report(ReportPeriod(2026), sessions, goals = mapOf("2026-12-25" to 0L), goal = 3600)!!
+        val r = stats(2026, sessions, goals = mapOf("2026-12-25" to 0L), goal = 3600)
         assertEquals(2, r.goalsMet)
         assertEquals(26, r.goalDays) // 29 November to 24 December
-        assertEquals(0, report(ReportPeriod(2026), sessions)!!.goalDays)
+        assertEquals(0, stats(2026, sessions).goalDays)
     }
 
-    @Test fun `years with reading, newest first`() {
-        val months = listOf(MonthTotal(YearMonth.of(2024, 12), 5), MonthTotal(YearMonth.of(2025, 3), 0), MonthTotal(YearMonth.of(2026, 1), 7), MonthTotal(YearMonth.of(2026, 2), 8))
-        assertEquals(listOf(YearTotal(2026, 15), YearTotal(2024, 5)), Reports.years(months))
+    @Test fun `a month says when it was read, once there are enough sessions`() {
+        val evenings = (1..5).map { Session(it.toLong(), "2026-12-0$it", 1, at(2026, 12, it, 21), at(2026, 12, it, 22)) }
+        assertEquals(5 * 3600L, report(december, evenings)!!.hours[21])
+        assertTrue(report(december, evenings.take(4))!!.hours.isEmpty())
     }
 }

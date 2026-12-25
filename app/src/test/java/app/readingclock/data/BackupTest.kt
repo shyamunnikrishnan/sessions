@@ -1,5 +1,6 @@
 package app.readingclock.data
 
+import app.readingclock.domain.AccentSource
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -25,9 +26,10 @@ class BackupTest {
             goalSeconds = 5400, resetHour = 3, stepSeconds = 300, theme = ThemeMode.DARK, activeBookId = 7,
             ongoingNotification = false, goalEnabled = false, countUp = true, pagePrompt = true,
             timeLeftAfterMinutes = 95, timeLeftEnabled = false,
+            accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
         ),
         books = listOf(
-            Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12),
+            Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de"),
             Book(9, "Emma", "", "https://covers.openlibrary.org/b/id/1-M.jpg", "#123456", null, BookStatus.FINISHED, 2000, 3000),
             Book(12, "No cover", spineColor = "#000000", status = BookStatus.ARCHIVED, createdEpochMs = 5),
         ),
@@ -41,9 +43,12 @@ class BackupTest {
         reads = listOf(PastRead(4, 7, 900, 5_000, 20), PastRead(6, 9, 800)),
     )
 
+    private fun JSONObject.withoutLanguages() = getJSONArray("books").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("language") } }
+
     /** The file as 0.7 to 0.11 wrote it. */
     private fun version1(): String = edited {
         put("version", 1)
+        withoutLanguages()
         remove("past_reads")
         for (table in listOf("sessions", "adjustments")) getJSONArray(table).let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("read_id") } }
     }
@@ -67,18 +72,45 @@ class BackupTest {
         assertEquals(true, s.timeLeftEnabled)
     }
 
+    @Test fun backupsFromBeforeColourStayOrange() {
+        val json = JSONObject(BackupFormat.encode(data))
+        json.getJSONObject("settings").apply { remove("accent"); remove("accent_color") }
+        val s = BackupFormat.decode(json.toString()).settings
+        assertEquals(AccentSource.ORANGE, s.accentSource)
+        assertNull(s.accentColor)
+    }
+
+    /** A source or colour this version doesn't know is no reason to refuse someone's history. */
+    @Test fun anUnknownAccentIsOrange() {
+        val s = BackupFormat.decode(edited { getJSONObject("settings").put("accent", "PLAID").put("accent_color", "tartan") }).settings
+        assertEquals(AccentSource.ORANGE, s.accentSource)
+        assertNull(s.accentColor)
+    }
+
     @Test fun backupsFromBeforeReadingAgainHaveOneReadPerBook() {
         val old = BackupFormat.decode(version1())
         assertEquals(
-            data.copy(reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
+            data.copy(books = data.books.map { it.copy(language = null) }, reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
             old,
         )
     }
 
     /** An app that knows only version 1 must refuse this file rather than add the reads together. */
     @Test fun readsRaiseTheVersion() {
-        assertEquals(2, JSONObject(BackupFormat.encode(data)).getInt("version"))
+        assertEquals(3, JSONObject(BackupFormat.encode(data)).getInt("version"))
         assertTrue(BackupFormat.encode(data) != BackupFormat.encode(data.copy(reads = data.reads.map { it.copy(finishedEpochMs = 1) })))
+    }
+
+    /** The file as 0.12 and 1.0 wrote it. */
+    @Test fun backupsFromBeforeLanguagesKeepEverythingElse() {
+        val old = BackupFormat.decode(edited { put("version", 2); withoutLanguages() })
+        assertEquals(data.copy(books = data.books.map { it.copy(language = null) }), old)
+    }
+
+    /** Empty = cleared by the user; as null it would be looked up again after a restore. */
+    @Test fun aClearedLanguageStaysCleared() {
+        val cleared = data.copy(books = data.books.map { it.copy(language = "") })
+        assertEquals(cleared, BackupFormat.decode(BackupFormat.encode(cleared)))
     }
 
     /** 0 = cleared by the user; as null it would be filled in again after a restore. */

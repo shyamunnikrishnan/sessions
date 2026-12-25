@@ -1,5 +1,7 @@
 package app.readingclock.data
 
+import app.readingclock.domain.AccentSource
+import app.readingclock.domain.Rgb
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -35,8 +37,11 @@ class BackupException(message: String, cause: Throwable? = null) : Exception(mes
  * added later must be optional in [decode], so older backups still open.
  */
 object BackupFormat {
-    /** 2: reading again. An older app would add all reads of a book into one and lose their dates. */
-    const val VERSION = 2
+    /**
+     * 2: reading again. An older app would add all reads of a book into one and lose their dates.
+     * 3: the language of a book. An older app would drop it, also what the user picked, and say nothing.
+     */
+    const val VERSION = 3
     const val COVER_DIR = "covers/"
     /** From before the app was renamed (1.0). Every backup carries it, so it never changes. */
     private const val NAME = "reading-clock-backup"
@@ -78,7 +83,9 @@ object BackupFormat {
                 .put("count_up", data.settings.countUp)
                 .put("page_prompt", data.settings.pagePrompt)
                 .put("time_left_after_minutes", data.settings.timeLeftAfterMinutes)
-                .put("time_left_enabled", data.settings.timeLeftEnabled),
+                .put("time_left_enabled", data.settings.timeLeftEnabled)
+                .put("accent", data.settings.accentSource.name)
+                .putNullable("accent_color", data.settings.accentColor),
         )
         .put(
             "books",
@@ -95,6 +102,7 @@ object BackupFormat {
                     .putNullable("finished_epoch_ms", it.finishedEpochMs)
                     .putNullable("total_pages", it.totalPages)
                     .putNullable("start_page", it.startPage)
+                    .putNullable("language", it.language)
             },
         )
         .put(
@@ -169,6 +177,7 @@ object BackupFormat {
                 finishedEpochMs = it.longOrNull("finished_epoch_ms"),
                 totalPages = it.intOrNull("total_pages"),
                 startPage = it.intOrNull("start_page"),
+                language = it.textOrNull("language"),
             )
         }
         val bookIds = checkIds(books.map { it.id })
@@ -237,6 +246,9 @@ object BackupFormat {
             timeLeftAfterMinutes = (s.intOrNull("time_left_after_minutes") ?: Settings.DEFAULT_TIME_LEFT_AFTER_MIN)
                 .coerceAtLeast(Settings.MIN_TIME_LEFT_AFTER_MIN),
             timeLeftEnabled = s.isNull("time_left_enabled") || s.getBoolean("time_left_enabled"),
+            // Not in backups made before 1.1.
+            accentSource = s.textOrNull("accent").let { name -> AccentSource.entries.firstOrNull { it.name == name } } ?: AccentSource.ORANGE,
+            accentColor = Rgb.parse(s.textOrNull("accent_color"))?.let(Rgb::hex),
         )
         check(settings.goalSeconds >= 0 && settings.resetHour in 0..23 && settings.stepSeconds > 0)
         check(settings.activeBookId == null || settings.activeBookId in bookIds)

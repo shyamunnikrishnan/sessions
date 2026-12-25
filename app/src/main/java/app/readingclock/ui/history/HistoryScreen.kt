@@ -61,7 +61,6 @@ import app.readingclock.domain.DayStat
 import app.readingclock.domain.Durations
 import app.readingclock.domain.History
 import app.readingclock.domain.LongHistory
-import app.readingclock.domain.ReportPeriod
 import app.readingclock.ui.BookCover
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
@@ -79,10 +78,9 @@ import app.readingclock.ui.weekdayLetter
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private enum class Range { WEEK, MONTH, ALL_TIME }
+private enum class Range { WEEK, MONTH }
 
 private enum class Detail { DAILY_LOG, TIME_PER_BOOK }
 
@@ -90,9 +88,9 @@ private val monthName = DateTimeFormatter.ofPattern("MMMM", Locale.US)
 private val monthLabel = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 
 /**
- * History: Week (the default), Month and All time. Week and Month have a summary, a chart to
- * pick a day from, and the Daily log / Time per book switcher. Week also has the consistency
- * line, the only place streaks appear.
+ * History: Week (the default) and Month, each with a summary, a chart to pick a day from, and the
+ * Daily log / Time per book switcher. Week also has the consistency line, the only place streaks
+ * appear. Month opens the month's report. Years and all time are in Stats.
  */
 @Composable
 fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
@@ -106,11 +104,9 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
     var pickedDay by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Any?>(null) }
 
-    // An open report takes the place of History. A month opened from a year goes back to the year.
-    var openYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    // An open report takes the place of History.
     var openMonth by rememberSaveable { mutableStateOf<String?>(null) }
     val historyList = rememberLazyListState()
-    val yearList = key(openYear) { rememberLazyListState() }
     val monthList = key(openMonth) { rememberLazyListState() }
 
     val data = rememberHistoryData(app) ?: return
@@ -119,16 +115,14 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val weekStart = remember(locale) { firstDayOfWeek(locale) }
 
-    val monthReport = remember(data, openMonth) { openMonth?.let { data.report(ReportPeriod(YearMonth.parse(it))) } }
-    val yearReport = remember(data, openYear) { openYear?.let { data.report(ReportPeriod(it)) } }
-    (monthReport ?: yearReport)?.let { report ->
-        val back = { if (monthReport != null) openMonth = null else openYear = null }
-        BackHandler(onBack = back)
-        ReportView(
-            report, currentMonth, if (monthReport != null) monthList else yearList,
-            onBack = back, onMonth = { openMonth = it.toString() }, modifier = modifier,
-        )
-        return
+    openMonth?.let { month ->
+        val back = { openMonth = null }
+        val worked = rememberWorkedOut(data, month) { data.report(YearMonth.parse(month)) } ?: return
+        if (worked.result != null) {
+            BackHandler(onBack = back)
+            ReportView(worked.result, monthList, onBack = back, modifier = modifier)
+            return
+        }
     }
 
     fun showMonth(offset: Int) {
@@ -176,11 +170,10 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
                         onBack = { showMonth(monthOffset + 1) },
                         onForward = { showMonth(monthOffset - 1) },
                     )
-                    Range.ALL_TIME -> {}
                 }
             }
             Segmented(
-                listOf(Range.WEEK to "Week", Range.MONTH to "Month", Range.ALL_TIME to "All time"),
+                listOf(Range.WEEK to "Week", Range.MONTH to "Month"),
                 range,
                 {
                     range = it
@@ -189,20 +182,6 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
                 },
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             )
-        }
-        if (range == Range.ALL_TIME) {
-            allTimeItems(
-                data.allTime, currentMonth,
-                onMonth = { m ->
-                    showMonth(ChronoUnit.MONTHS.between(m, currentMonth).toInt().coerceAtLeast(0))
-                    range = Range.MONTH
-                },
-                onYear = {
-                    openMonth = null
-                    openYear = it
-                },
-            )
-            return@LazyColumn
         }
         item {
             if (range == Range.WEEK) {
@@ -236,8 +215,7 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
                 }
                 if (month.totalSeconds > 0) {
                     Hairline(Modifier.padding(horizontal = 20.dp))
-                    ReportRow("${shownMonth.format(monthName)} report", null) {
-                        openYear = null
+                    ReportRow("${shownMonth.format(monthName)} report") {
                         openMonth = shownMonth.toString()
                     }
                 }
@@ -381,7 +359,7 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
             } else {
                 Text(book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
             }
-            if (detail.isNotEmpty()) Text(detail, style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, style = Type.caption, color = t.inkSecondary, maxLines = if (stacked) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (status != null) Text(status, style = Type.caption, color = t.inkSecondary)
             if (stacked) trailing()
         }
@@ -390,7 +368,7 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
 }
 
 @Composable
-private fun Pager(
+internal fun Pager(
     label: String,
     unit: String,
     canGoBack: Boolean,

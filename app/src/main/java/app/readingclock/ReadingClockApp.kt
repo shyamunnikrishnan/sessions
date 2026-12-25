@@ -8,6 +8,7 @@ import app.readingclock.timer.TimerAlarms
 import app.readingclock.timer.TimerEffects
 import app.readingclock.timer.TimerRepository
 import app.readingclock.timer.WidgetRefresher
+import kotlinx.coroutines.launch
 
 /** Holds the app's single instances. No DI framework: the app is small. */
 class ReadingClockApp : Application() {
@@ -19,18 +20,21 @@ class ReadingClockApp : Application() {
     val appScope = kotlinx.coroutines.MainScope()
     val portability by lazy { app.readingclock.data.Portability(this, database, prefs, timerRepository) }
 
+    val accents: app.readingclock.data.Accents by lazy { app.readingclock.data.Accents(this, database, prefs) { appScope.launch { timerEffects.refresh() } } }
+
     val pageLookup by lazy { app.readingclock.data.PageLookup(appScope, database, prefs, timerRepository) { timerEffects.refresh() } }
 
     /** Replaced by the widgets' refresher in [onCreate]. */
     @Volatile
     var widgetRefresher: WidgetRefresher = WidgetRefresher.None
 
-    val timerEffects by lazy {
+    val timerEffects: TimerEffects by lazy {
         TimerEffects(
             context = this,
             repository = timerRepository,
             notification = ReadingNotification(this),
             alarms = TimerAlarms(this),
+            accent = { accents.current() },
             widget = { widgetRefresher },
         )
     }

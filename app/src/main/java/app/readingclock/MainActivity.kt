@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,12 +42,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import app.readingclock.data.ThemeMode
 import app.readingclock.ui.history.HistoryScreen
 import app.readingclock.ui.openGoodreads
 import app.readingclock.ui.settings.SettingsScreen
+import app.readingclock.ui.stats.StatsScreen
 import app.readingclock.ui.theme.ReadingClockTheme
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.isDarkTheme
@@ -55,7 +58,7 @@ import app.readingclock.ui.today.TodayScreen
 import kotlinx.coroutines.launch
 
 /**
- * The app's only activity: Today, History and Settings behind a bottom bar.
+ * The app's only activity: Today, History, Stats and Settings behind a bottom bar.
  *
  * The widget's book strip opens it with [EXTRA_OPEN] = [OPEN_ROLODEX], which shows Today with the
  * Rolodex in view (or the Add Book sheet when there are no books yet).
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: String, val icon: Int) {
     TODAY("Today", R.drawable.app_ic_nav_today),
     HISTORY("History", R.drawable.app_ic_nav_history),
+    STATS("Stats", R.drawable.app_ic_nav_stats),
     SETTINGS("Settings", R.drawable.app_ic_nav_settings),
 }
 
@@ -170,7 +174,13 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
                         selected = tab == item,
                         onClick = { settingsAtData = false; tab = item },
                         icon = { Icon(painterResource(item.icon), contentDescription = null) },
-                        label = { Text(item.label, style = Type.captionMedium) },
+                        label = {
+                            // Four labels side by side: larger than this, "Settings" no longer fits.
+                            val density = LocalDensity.current
+                            CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+                                Text(item.label, style = Type.captionMedium, maxLines = 1, softWrap = false)
+                            }
+                        },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = t.onAccent,
                             selectedTextColor = t.inkPrimary,
@@ -190,6 +200,7 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
                 openBackupSettings = { settingsAtData = true; tab = Tab.SETTINGS }, modifier,
             )
             Tab.HISTORY -> HistoryScreen(app, modifier)
+            Tab.STATS -> StatsScreen(app, showMessage, modifier)
             Tab.SETTINGS -> SettingsScreen(app, showMessage, modifier, startAtData = settingsAtData)
         }
     }

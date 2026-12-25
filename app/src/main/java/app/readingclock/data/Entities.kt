@@ -32,6 +32,8 @@ data class Book(
     @ColumnInfo(name = "total_pages") val totalPages: Int? = null,
     /** Page the book was at when page tracking began. Null = not set. */
     @ColumnInfo(name = "start_page") val startPage: Int? = null,
+    /** ISO 639 code such as "ml". Null = never set, empty = cleared by the user. Read it through Languages. */
+    val language: String? = null,
 )
 
 /**

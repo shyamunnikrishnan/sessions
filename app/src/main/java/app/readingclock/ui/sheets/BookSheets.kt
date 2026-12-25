@@ -46,6 +46,7 @@ import app.readingclock.data.OpenLibrary
 import app.readingclock.data.PastRead
 import app.readingclock.data.SearchResult
 import app.readingclock.domain.DayRules
+import app.readingclock.domain.Languages
 import app.readingclock.domain.Reads
 import app.readingclock.domain.SpineColors
 import app.readingclock.domain.StartPage
@@ -91,15 +92,20 @@ fun AddBookSheet(
     var pickedColor by rememberSaveable { mutableStateOf<String?>(null) }
     var total by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableStateOf("") }
+    // Null until picked, and Languages.CLEARED once taken back to "Not set".
+    var pickedLanguage by rememberSaveable { mutableStateOf<String?>(null) }
     var known by remember { mutableStateOf<Known?>(null) }
 
     fun insert(book: Book) {
-        app.clockChange { addBook(book) }
+        app.clockChange {
+            addBook(book)
+            if (book.language == null) app.pageLookup.start()
+        }
         onAdded(book)
         onDismiss()
     }
 
-    fun add(t: String, a: String, isbn: String?, cover: String?, color: String, totalPages: Int? = null, startPage: Int? = null) {
+    fun add(t: String, a: String, isbn: String?, cover: String?, color: String, totalPages: Int? = null, startPage: Int? = null, language: String? = null) {
         val dup = Reads.match(existing, t, a, isbn)
         if (dup?.status == BookStatus.READING) {
             showMessage("${dup.title} is already in your Rolodex")
@@ -109,7 +115,7 @@ fun AddBookSheet(
         val book = Book(
             title = t.trim(), author = a.trim(), isbn = isbn, coverUrl = cover,
             spineColor = color, createdEpochMs = System.currentTimeMillis(),
-            totalPages = totalPages, startPage = startPage,
+            totalPages = totalPages, startPage = startPage, language = language,
         )
         if (dup != null) known = Known(dup, book) else insert(book)
     }
@@ -175,7 +181,7 @@ fun AddBookSheet(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { add(r.title, r.author, r.isbn, r.coverUrl, SpineColors.forBook(r.title, r.author), r.totalPages) }
+                                .clickable { add(r.title, r.author, r.isbn, r.coverUrl, SpineColors.forBook(r.title, r.author), r.totalPages, language = r.language ?: Languages.ofTitle(r.title)) }
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -199,10 +205,12 @@ fun AddBookSheet(
             AddMode.MANUAL -> Column(Modifier.verticalScroll(rememberScrollState())) {
                 BookFields(title, { title = it }, author, { author = it })
                 PageFields(total, { total = it }, page, { page = it })
+                val language = pickedLanguage ?: Languages.ofTitle(title)
+                LanguageField(app, language?.ifEmpty { null }) { pickedLanguage = it ?: Languages.CLEARED }
                 val color = pickedColor ?: SpineColors.forBook(title, author)
-                SpineColorPicker(color) { pickedColor = it }
+                SpineColorPicker(color, title) { pickedColor = it }
                 SheetButtons(onDelete = null, saveLabel = "Add book", saveEnabled = title.isNotBlank()) {
-                    add(title, author, null, null, color, totalPagesOf(total), page.toIntOrNull())
+                    add(title, author, null, null, color, totalPagesOf(total), page.toIntOrNull(), language)
                 }
             }
         }
@@ -267,10 +275,12 @@ private fun PageFields(total: String, onTotal: (String) -> Unit, page: String, o
 }
 
 @Composable
-private fun SpineColorPicker(selected: String, onPick: (String) -> Unit) {
+private fun SpineColorPicker(selected: String, title: String, onPick: (String) -> Unit) {
     Text("Spine colour", style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(top = 12.dp))
-    Row(Modifier.widthIn(max = 350.dp)) {
+    Row(Modifier.widthIn(max = 400.dp)) {
         SpineColors.choices.forEach { hex -> Swatch(hex, hex.equals(selected, ignoreCase = true), Modifier.weight(1f)) { onPick(hex) } }
+        val other = selected.takeIf { SpineColors.choices.none { hex -> hex.equals(selected, ignoreCase = true) } }
+        AnyColourSwatch(other, selected, title, Modifier.weight(1f), onPick)
     }
 }
 
@@ -332,7 +342,7 @@ fun BookActionsSheet(
                 }
             }
             Hairline()
-            ActionRow("Edit title, pages and colour") { onEdit() }
+            ActionRow("Edit book", "Title, pages, language and colour") { onEdit() }
             Hairline()
             ActionRow("Find cover", "Searches Open Library by title and author") {
                 onDismiss()
@@ -425,6 +435,8 @@ fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStar
     var title by rememberSaveable { mutableStateOf(book.title) }
     var author by rememberSaveable { mutableStateOf(book.author) }
     var color by rememberSaveable { mutableStateOf(book.spineColor) }
+    val storedLanguage = rememberSaveable { Languages.known(book).orEmpty() }
+    var language by rememberSaveable { mutableStateOf(storedLanguage) }
     val storedTotal = rememberSaveable { TotalPages.known(book)?.toString() ?: "" }
     var total by rememberSaveable { mutableStateOf(otherStart?.total ?: storedTotal) }
     val storedPage = rememberSaveable { currentPage?.toString() ?: "" }
@@ -458,11 +470,15 @@ fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStar
                     )
                 }
             }
-            SpineColorPicker(color) { color = it }
+            LanguageField(app, language.ifEmpty { null }) { language = it.orEmpty() }
+            SpineColorPicker(color, title) { color = it }
             SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = title.isNotBlank()) {
                 app.clockChange {
                     editBook(book.id) {
-                        val edited = it.copy(title = title.trim(), author = author.trim(), spineColor = color)
+                        val edited = Languages.edited(
+                            it.copy(title = title.trim(), author = author.trim(), spineColor = color),
+                            before = storedLanguage.ifEmpty { null }, picked = language.ifEmpty { null },
+                        )
                         StartPage.edited(
                             TotalPages.edited(edited, totalPagesOf(storedTotal), totalPagesOf(total)),
                             before = storedStart.toIntOrNull(), typed = if (fromBeginning) null else start.toIntOrNull(),

@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,30 +31,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.readingclock.ReadingClockApp
+import app.readingclock.domain.Rgb
 import app.readingclock.domain.SpineColors
-import app.readingclock.ui.theme.LightTokens
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import coil3.compose.AsyncImage
 
-fun parseHex(hex: String?, fallback: Color): Color =
-    hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: fallback
+fun parseHex(hex: String?, fallback: Color): Color = Rgb.parse(hex)?.let { Color(it) } ?: fallback
 
-/** A spine colour as a background. White gets an outline in light mode, where it would vanish. */
+/** A spine colour as a background. One that would vanish, such as white in light mode, gets an outline. */
 @Composable
 fun Modifier.spineFill(hex: String?, shape: Shape): Modifier {
     val t = tokens
+    val outlined = Rgb.parse(hex)?.let { SpineColors.needsOutline(it, t.ground) } == true
     return background(parseHex(hex, t.ringTrack), shape)
-        .then(if (!t.isDark && SpineColors.isWhite(hex)) Modifier.border(1.dp, t.tickMark, shape) else Modifier)
+        .then(if (outlined) Modifier.border(1.dp, t.tickMark, shape) else Modifier)
 }
 
 /** A title, an optional caption and a switch; the whole row toggles it. */
@@ -205,29 +213,37 @@ fun SpineBar(color: String?, modifier: Modifier = Modifier) {
 /**
  * A book's cover: the cached Open Library image when there is one, over a generated literary
  * cover (spine colour plus the title in Newsreader) that shows offline or while loading.
+ * With [fill], an image that has almost the shape of a book loses a thin edge rather than leaving one.
  */
 @Composable
-fun BookCover(title: String, spineColor: String, coverUrl: String?, modifier: Modifier = Modifier, showTitle: Boolean = true) {
+fun BookCover(title: String, spineColor: String, coverUrl: String?, modifier: Modifier = Modifier, showTitle: Boolean = true, titleStyle: TextStyle = Type.bookTitle, fill: Boolean = false) {
     // The generated title hides once a real cover has loaded, so it never peeks out beside it.
     var loaded by remember(coverUrl) { mutableStateOf(false) }
+    var bookShaped by remember(coverUrl) { mutableStateOf(false) }
+    val app = LocalContext.current.applicationContext as ReadingClockApp
     Box(modifier.spineFill(spineColor, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
         if (showTitle && !loaded) {
             Text(
                 title,
-                style = Type.bookTitle,
-                color = if (SpineColors.isWhite(spineColor)) LightTokens.inkPrimary else Color(0xFFF5EFE8),
+                style = titleStyle,
+                color = Rgb.parse(spineColor)?.let { Color(SpineColors.textOn(it)) } ?: tokens.inkPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 10.dp),
+                modifier = Modifier.padding(horizontal = if (titleStyle == Type.bookTitle) 10.dp else 4.dp),
             )
         }
         if (coverUrl != null) {
             AsyncImage(
                 model = coverUrl,
                 contentDescription = null,
-                contentScale = ContentScale.Fit,
-                onSuccess = { loaded = true },
+                contentScale = if (fill && bookShaped) ContentScale.Crop else ContentScale.Fit,
+                onSuccess = {
+                    loaded = true
+                    val size = it.painter.intrinsicSize
+                    bookShaped = size.isSpecified && size.width / size.height in 0.57f..0.78f
+                    app.accents.coverShown(coverUrl)
+                },
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -250,20 +266,27 @@ fun SheetRow(label: String, modifier: Modifier = Modifier, content: @Composable 
 /** A small round swatch for picking a spine colour. */
 @Composable
 fun Swatch(hex: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val t = tokens
+    // The ring round the chosen one is the ink colour. A swatch much like it gets a gap, or the ring wouldn't show.
+    val ink = tokens.inkPrimary
+    val gap = selected && Rgb.parse(hex)?.let { Rgb.contrast(it, ink.toArgb()) < 1.5 } == true
+    SwatchFrame(SpineColors.name(hex), selected, modifier, onClick) {
+        Box(Modifier.fillMaxSize().padding(if (gap) 5.dp else 0.dp).spineFill(hex, CircleShape))
+    }
+}
+
+/** The tap target and, when [selected], the ring of a swatch. */
+@Composable
+fun SwatchFrame(name: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         modifier
             .height(48.dp)
-            .clickable(role = Role.RadioButton, onClick = onClick),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(32.dp)
-                // First, so it is drawn over the outline white has in light mode. The usual ring is the
-                // same off-white as the white swatch in dark mode.
-                .then(if (selected) Modifier.border(2.dp, if (SpineColors.isWhite(hex)) t.accent else t.inkPrimary, CircleShape) else Modifier)
-                .spineFill(hex, CircleShape),
-        )
+        Box(Modifier.size(32.dp)) {
+            content()
+            if (selected) Box(Modifier.fillMaxSize().border(2.dp, tokens.inkPrimary, CircleShape))
+        }
     }
 }

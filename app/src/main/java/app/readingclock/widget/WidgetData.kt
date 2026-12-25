@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Settings
+import app.readingclock.domain.Accent
 import app.readingclock.domain.BookTime
 import app.readingclock.domain.GoalDays
 import app.readingclock.domain.Pages
@@ -14,6 +15,7 @@ data class WidgetData(
     val snapshot: TimerSnapshot,
     val face: ClockFace,
     val week: WeekStats,
+    val accent: Accent,
     /** Only for the large widget, and only with an active book. */
     val book: WidgetBook? = null,
 )
@@ -53,6 +55,7 @@ object WidgetDataLoader {
             snapshot = snap,
             face = ClockFace.of(snap, now, elapsed),
             week = WeekStats.build(snap.dayKey, read, goals.byDay.mapValues { it.value * 1000 }, goals.before * 1000, snap.goalMs),
+            accent = app.accents.current(),
             book = if (withBook) snap.activeBookId?.let { loadBook(app, it, settings) } else null,
         )
     }

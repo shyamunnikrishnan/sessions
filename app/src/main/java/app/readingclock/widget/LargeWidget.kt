@@ -27,6 +27,8 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import app.readingclock.R
+import app.readingclock.domain.Ground
+import app.readingclock.domain.Rgb
 import app.readingclock.domain.SpineColors
 
 /**
@@ -102,17 +104,18 @@ private fun BookRow(data: WidgetData, d: LargeDimens) {
 @Composable
 private fun Cover(data: WidgetData, d: LargeDimens) {
     val hex = data.snapshot.activeBookSpineColor
-    // White gets an outline, which shows in light mode only: in dark mode it is the same white.
-    val outline = if (SpineColors.isWhite(hex)) 1f else 0f
+    // A very light or very dark colour gets an outline. It shows only in the mode that needs it: in the other it is the same colour.
+    val outlined = Rgb.parse(hex)?.let { c -> Ground.entries.any { SpineColors.needsOutline(c, it) } } == true
+    val outline = if (outlined) 1f else 0f
     Box(
         modifier = GlanceModifier
             .size(d.coverWidth.dp, d.book.dp)
             .cornerRadius(4.dp)
-            .background(spineColor(hex))
+            .background(spineMarker(hex))
             .padding(outline.dp),
     ) {
         Box(
-            modifier = GlanceModifier.fillMaxSize().cornerRadius((4f - outline).dp).background(plainSpineColor(hex)),
+            modifier = GlanceModifier.fillMaxSize().cornerRadius((4f - outline).dp).background(spineColor(hex)),
             contentAlignment = Alignment.Center,
         ) {
             data.book?.cover?.let { Image(ImageProvider(it), null, GlanceModifier.fillMaxSize(), ContentScale.Fit) }

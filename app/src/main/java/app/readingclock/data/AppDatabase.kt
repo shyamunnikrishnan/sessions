@@ -10,10 +10,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Book::class, Session::class, Adjustment::class, DailyGoal::class, PastRead::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
     // 2: page progress (books.total_pages, books.start_page, sessions.end_page).
     // 3: reading again (past_reads, sessions.read_id, adjustments.read_id), see MIGRATION_2_3.
+    // 4: the language of a book (books.language).
     autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -45,7 +46,14 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = SQL_2_3.forEach(db::execSQL)
         }
 
+        /** Only adds a column, empty for every book already here. */
+        val SQL_3_4 = listOf("ALTER TABLE `books` ADD COLUMN `language` TEXT")
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = SQL_3_4.forEach(db::execSQL)
+        }
+
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "reading_clock.db").addMigrations(MIGRATION_2_3).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "reading_clock.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4).build()
     }
 }

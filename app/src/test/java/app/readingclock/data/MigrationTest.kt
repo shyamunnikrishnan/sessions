@@ -32,6 +32,15 @@ class MigrationTest {
         s.executeQuery(sql).use { r -> buildList { while (r.next()) add((1..r.metaData.columnCount).map { r.getObject(it) }) } }
     }
 
+    /** As the 1.0 app left it: books with two reads, and entries of both. */
+    private fun filled3(): Connection = create(3).apply {
+        run("INSERT INTO books VALUES (1,'Emma','Jane Austen',NULL,'#A94F35','978','finished',10,20,401,12), (2,'ആടുജീവിതം','','https://x','#123456',NULL,'reading',11,NULL,0,NULL)")
+        run("INSERT INTO past_reads VALUES (3,1,5,8,NULL), (4,1,8,9,2)")
+        run("INSERT INTO sessions VALUES (1,'2026-12-01',1,100,200,30,3), (2,'2026-12-02',NULL,300,400,NULL,NULL), (9,'2026-12-03',2,500,NULL,NULL,NULL)")
+        run("INSERT INTO adjustments VALUES (1,'2026-12-01',1,-30,150,4), (4,'2026-12-02',NULL,60,350,NULL)")
+        run("INSERT INTO daily_goals VALUES ('2026-12-01',7200), ('2026-12-02',0)")
+    }
+
     private fun filled(): Connection = create(2).apply {
         run("INSERT INTO books VALUES (1,'Emma','Jane Austen',NULL,'#A94F35','978',  'finished',10,20,401,12), (2,'Dune','','https://x','#123456',NULL,'reading',11,NULL,0,NULL), (5,'Old','',NULL,'#123456',NULL,'archived',12,NULL,NULL,NULL)")
         run("INSERT INTO sessions VALUES (1,'2026-12-01',1,100,200,30), (2,'2026-12-02',NULL,300,400,NULL), (9,'2026-12-03',2,500,NULL,NULL)")
@@ -64,6 +73,26 @@ class MigrationTest {
             }
         }
         assertEquals(schema(3).getJSONArray("entities").length(), tables.size + 1)
+    }
+
+    @Test fun theLanguageIsOnlyAdded() {
+        val db = filled3()
+        val all = tables + "past_reads"
+        val columns = all.associateWith { t -> db.rows("PRAGMA table_info($t)").joinToString { it[1] as String } }
+        fun contents() = all.associateWith { t -> db.rows("SELECT ${columns[t]} FROM $t ORDER BY 1") }
+        val before = contents()
+        assertEquals(listOf(2, 3, 2, 2, 2), all.map { before.getValue(it).size })
+        AppDatabase.SQL_3_4.forEach { db.run(it) }
+        assertEquals(before, contents())
+        assertEquals(listOf(listOf(0)), db.rows("SELECT COUNT(language) FROM books"))
+        // From 1.0, and from before reading again.
+        val older = filled().apply { migrate(); AppDatabase.SQL_3_4.forEach { run(it) } }
+        val fresh = create(4)
+        for (table in all) for (pragma in listOf("table_info", "foreign_key_list", "index_list")) {
+            assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), db.rows("PRAGMA $pragma($table)"))
+            assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), older.rows("PRAGMA $pragma($table)"))
+        }
+        assertEquals(schema(4).getJSONArray("entities").length(), all.size)
     }
 
     @Test fun deletingABookKeepsItsTimeAndDropsItsReads() {

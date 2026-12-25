@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -45,14 +47,20 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.readingclock.MainActivity
 import app.readingclock.R
+import app.readingclock.domain.Accent
+import app.readingclock.domain.Ground
+import app.readingclock.domain.Rgb
 import app.readingclock.domain.SpineColors
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.timer.TimerActions
 
-/** Every colour the widgets use, by day or night token. Change the accent here and all four follow. */
+/** The accent this drawing uses, provided by [HomeWidget]. */
+internal val LocalAccent = staticCompositionLocalOf { Accent.ORANGE }
+
+/** Every colour the widgets use. Each is a pair for day and night, and the launcher picks. */
 internal object WidgetColors {
-    val ACCENT = R.color.accent
-    val accent = ColorProvider(ACCENT)
+    val accent: ColorProvider
+        @Composable get() = LocalAccent.current.let { dayNight(it.light, it.dark) }
     val onAccent = ColorProvider(R.color.on_accent)
     val surface = ColorProvider(R.color.surface)
     val surfaceElevated = ColorProvider(R.color.surface_elevated)
@@ -61,8 +69,9 @@ internal object WidgetColors {
     val tickMark = ColorProvider(R.color.tick_mark)
     val inkPrimary = ColorProvider(R.color.ink_primary)
     val inkSecondary = ColorProvider(R.color.ink_secondary)
-    val spineWhite = ColorProvider(R.color.spine_white)
 }
+
+private fun dayNight(day: Int, night: Int): ColorProvider = ColorProvider(day = Color(day), night = Color(night))
 
 private fun tint(color: ColorProvider) = ColorFilter.tint(color)
 
@@ -105,12 +114,12 @@ internal fun Dial(face: ClockFace, sizeDp: Float, strokeDp: Float) {
             val arc = if (face.ringIsAccent) WidgetColors.accent else WidgetColors.ringPaused
             Image(ImageProvider(ring.progress), null, full, ContentScale.FillBounds, tint(arc))
         }
-        AndroidRemoteViews(clockViews(context, face, sizeDp, strokeDp), full)
+        AndroidRemoteViews(clockViews(context, face, sizeDp, strokeDp, LocalAccent.current), full)
     }
 }
 
 /** A real Chronometer while running; fixed text in the same style while paused. */
-private fun clockViews(context: Context, face: ClockFace, sizeDp: Float, strokeDp: Float): RemoteViews {
+private fun clockViews(context: Context, face: ClockFace, sizeDp: Float, strokeDp: Float, accent: Accent): RemoteViews {
     val id = R.id.widget_clock
     val views = RemoteViews(
         context.packageName,
@@ -123,7 +132,9 @@ private fun clockViews(context: Context, face: ClockFace, sizeDp: Float, strokeD
         views.setTextViewText(id, face.text)
     }
     views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, digitSizeDp(context, face, sizeDp, strokeDp))
-    if (face.accentDigits) views.setColorStateList(id, "setTextColor", WidgetColors.ACCENT)
+    // Set either way: the launcher keeps the view from the last redraw, with the colour it had.
+    if (face.accentDigits) views.setColorInt(id, "setTextColor", accent.light, accent.dark)
+    else views.setColorStateList(id, "setTextColor", R.color.ink_primary)
     return views
 }
 
@@ -170,7 +181,7 @@ internal fun BookStrip(
                     modifier = GlanceModifier
                         .size(4.dp, 22.dp)
                         .cornerRadius(2.dp)
-                        .background(spineColor(snap.activeBookSpineColor)),
+                        .background(spineMarker(snap.activeBookSpineColor)),
                 ) {}
                 Spacer(GlanceModifier.width(8.dp))
                 val views = RemoteViews(context.packageName, R.layout.widget_book_title)
@@ -196,12 +207,12 @@ internal fun BookStrip(
     }
 }
 
-/** White is darker in light mode, where the marker is too thin for an outline. */
-internal fun spineColor(hex: String?): ColorProvider =
-    if (SpineColors.isWhite(hex)) WidgetColors.spineWhite else plainSpineColor(hex)
+/** A spine colour as a marker: darker in light mode or lighter in dark mode when it would vanish there, as white does. */
+internal fun spineMarker(hex: String?): ColorProvider =
+    Rgb.parse(hex).let { if (it == null) WidgetColors.ringPaused else dayNight(SpineColors.marker(it, Ground.LIGHT), SpineColors.marker(it, Ground.DARK)) }
 
-internal fun plainSpineColor(hex: String?): ColorProvider =
-    ColorProvider(hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: Color(0xFF7A6D63))
+internal fun spineColor(hex: String?): ColorProvider =
+    Rgb.parse(hex).let { if (it == null) WidgetColors.ringPaused else ColorProvider(Color(it)) }
 
 @Composable
 internal fun WeekStrip(week: WeekStats, widthDp: Float, barAreaDp: Float) {

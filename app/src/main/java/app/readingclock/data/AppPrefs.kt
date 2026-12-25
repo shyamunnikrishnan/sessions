@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -38,6 +39,9 @@ data class Settings(
     val timeLeftAfterMinutes: Int = DEFAULT_TIME_LEFT_AFTER_MIN,
     /** Show the time left in a book, and the message asking for its pages. */
     val timeLeftEnabled: Boolean = true,
+    val accentSource: AccentSource = AccentSource.ORANGE,
+    /** The user's own accent as "#RRGGBB", before it is adjusted to read well. Kept while another source is chosen. */
+    val accentColor: String? = null,
 ) {
     /** The goal to store for a new day: 0 when goals are off. */
     val effectiveGoalSeconds: Long get() = if (goalEnabled) goalSeconds else 0L
@@ -104,8 +108,11 @@ class AppPrefs(private val context: Context) {
         val pagePrompt = booleanPreferencesKey("page_prompt")
         val timeLeftAfter = intPreferencesKey("time_left_after_minutes")
         val timeLeftEnabled = booleanPreferencesKey("time_left_enabled")
+        val accentSource = stringPreferencesKey("accent_source")
+        val accentColor = stringPreferencesKey("accent_color")
         val pagesHintClosedDay = stringPreferencesKey("pages_hint_closed_day")
         val isbnsWithoutPages = stringSetPreferencesKey("isbns_without_pages")
+        val isbnsWithoutLanguage = stringSetPreferencesKey("isbns_without_language")
         val pageLookupRetryAt = longPreferencesKey("page_lookup_retry_at")
     }
 
@@ -127,12 +134,20 @@ class AppPrefs(private val context: Context) {
     suspend fun setTimeLeftAfterMinutes(value: Int) =
         edit { it[Keys.timeLeftAfter] = value.coerceAtLeast(Settings.MIN_TIME_LEFT_AFTER_MIN) }
     suspend fun setTimeLeftEnabled(value: Boolean) = edit { it[Keys.timeLeftEnabled] = value }
+    suspend fun setAccent(source: AccentSource, color: String?) = edit {
+        it[Keys.accentSource] = source.name
+        if (color == null) it.remove(Keys.accentColor) else it[Keys.accentColor] = color
+    }
     suspend fun setPagesHintClosedDay(dayKey: String) = edit { it[Keys.pagesHintClosedDay] = dayKey }
 
     /** ISBNs Open Library has no page count for, and when a failed lookup may be tried again. Not settings, so not backed up. */
     suspend fun isbnsWithoutPages(): Set<String> = context.dataStore.data.first()[Keys.isbnsWithoutPages].orEmpty()
     suspend fun addIsbnWithoutPages(isbn: String) =
         edit { it[Keys.isbnsWithoutPages] = it[Keys.isbnsWithoutPages].orEmpty() + isbn }
+    /** The same for the language. An ISBN can have one and not the other. */
+    suspend fun isbnsWithoutLanguage(): Set<String> = context.dataStore.data.first()[Keys.isbnsWithoutLanguage].orEmpty()
+    suspend fun addIsbnWithoutLanguage(isbn: String) =
+        edit { it[Keys.isbnsWithoutLanguage] = it[Keys.isbnsWithoutLanguage].orEmpty() + isbn }
     suspend fun pageLookupRetryAt(): Long = context.dataStore.data.first()[Keys.pageLookupRetryAt] ?: 0
     suspend fun setPageLookupRetryAt(epochMs: Long) = edit { it[Keys.pageLookupRetryAt] = epochMs }
 
@@ -229,5 +244,7 @@ class AppPrefs(private val context: Context) {
         pagePrompt = this[Keys.pagePrompt] ?: false,
         timeLeftAfterMinutes = this[Keys.timeLeftAfter] ?: Settings.DEFAULT_TIME_LEFT_AFTER_MIN,
         timeLeftEnabled = this[Keys.timeLeftEnabled] ?: true,
+        accentSource = AccentSource.entries.firstOrNull { it.name == this[Keys.accentSource] } ?: AccentSource.ORANGE,
+        accentColor = this[Keys.accentColor],
     )
 }

@@ -8,27 +8,13 @@ import app.readingclock.data.Session
 import java.time.YearMonth
 import java.time.ZoneId
 
-/** What a report covers: a year, or one [month] (1 to 12) of it. */
-data class ReportPeriod(val year: Int, val month: Int? = null) {
-    constructor(month: YearMonth) : this(month.year, month.monthValue)
+/** One time a book was finished, on the reading day [dayKey]. [number] is which read of it: 2 for the second. */
+data class BookFinish(val book: Book, val dayKey: String, val number: Int = 1)
 
-    val months: List<YearMonth> get() = if (month != null) listOf(YearMonth.of(year, month)) else (1..12).map { YearMonth.of(year, it) }
-
-    /** Day keys are ISO dates, so a period is a prefix of its days. */
-    private val prefix = if (month != null) "%04d-%02d-".format(java.util.Locale.ROOT, year, month) else "%04d-".format(java.util.Locale.ROOT, year)
-
-    operator fun contains(dayKey: String): Boolean = dayKey.startsWith(prefix)
-}
-
-/** One time a book was finished, on the reading day [dayKey]. */
-data class BookFinish(val book: Book, val dayKey: String)
-
-data class YearTotal(val year: Int, val seconds: Long)
-
-/** One month or year of reading. Lists are empty, and [longestDay] is null, when there is nothing to say. */
+/** One month of reading. Lists are empty, and [longestDay] is null, when there is nothing to say. */
 data class Report(
-    val period: ReportPeriod,
-    /** The period isn't over, or is still being read. */
+    val month: YearMonth,
+    /** The month isn't over, or is still being read. */
     val soFar: Boolean,
     val seconds: Long,
     val daysRead: Int,
@@ -38,14 +24,14 @@ data class Report(
     val goalDays: Int,
     /** The day with the most reading, once there is more than one to choose from. */
     val longestDay: DayStat?,
+    /** Seconds in each hour of the day, or empty: see [TimeOfDay.shown]. */
+    val hours: List<Long>,
     /** In the order they were finished. */
     val finishes: List<BookFinish>,
-    /** Every book with time in the period, whatever its status, most read first. */
+    /** Every book with time in the month, whatever its status, most read first. */
     val books: List<BookTotal>,
     val unassignedSeconds: Long,
     val unassignedDays: Int,
-    /** For a year: all twelve months. */
-    val months: List<MonthTotal>,
 ) {
     /** The book read most, when there was more than one. */
     val mostRead: Book? get() = books.firstOrNull()?.book?.takeIf { books.size > 1 }
@@ -54,7 +40,7 @@ data class Report(
     val onlyBook: Book? get() = books.singleOrNull()?.book?.takeIf { unassignedSeconds == 0L }
 }
 
-/** Monthly and yearly reports, worked out from [History] and [LongHistory] over one period's entries. */
+/** The monthly report, worked out from [History] and [LongHistory] over one month's entries. For years, see [Stats]. */
 object Reports {
 
     /**
@@ -62,22 +48,17 @@ object Reports {
      * A book read again has one entry per finished read, also while it is being read or archived since.
      */
     fun finishes(books: List<Book>, past: List<PastRead>, zone: ZoneId, resetHour: Int): List<BookFinish> =
-        books.flatMap { book -> Reads.of(book, past).map { it.book } }
-            .filter { it.status == BookStatus.FINISHED && it.finishedEpochMs != null }
-            .sortedBy { it.finishedEpochMs }
-            .map { BookFinish(it, DayRules.dayKey(it.finishedEpochMs!!, zone, resetHour)) }
-
-    /** The years with reading, newest first. */
-    fun years(months: List<MonthTotal>): List<YearTotal> =
-        months.groupBy { it.month.year }.map { (year, m) -> YearTotal(year, m.sumOf { it.seconds }) }
-            .filter { it.seconds > 0 }.sortedByDescending { it.year }
+        books.flatMap { book -> Reads.of(book, past) }
+            .filter { it.book.status == BookStatus.FINISHED && it.book.finishedEpochMs != null }
+            .sortedBy { it.book.finishedEpochMs }
+            .map { BookFinish(it.book, DayRules.dayKey(it.book.finishedEpochMs!!, zone, resetHour), it.number) }
 
     /**
-     * The report for [period], or null when nothing was read in it. [totals], [goals] and
+     * The report for [month], or null when nothing was read in it. [totals], [goals] and
      * [fallbackGoal] cover the whole history, as in [LongHistory.month].
      */
     fun of(
-        period: ReportPeriod,
+        month: YearMonth,
         todayKey: String,
         totals: Map<String, Long>,
         goals: Map<String, Long>,
@@ -86,32 +67,34 @@ object Reports {
         sessions: List<Session>,
         adjustments: List<Adjustment>,
         finishes: List<BookFinish>,
+        zone: ZoneId,
         nowEpochMs: Long,
     ): Report? {
-        val ownSessions = sessions.filter { it.dayKey in period }
+        // Day keys are ISO dates, so a month is a prefix of its days.
+        val prefix = "$month-"
+        val ownSessions = sessions.filter { it.dayKey.startsWith(prefix) }
         val all = LongHistory.allTime(
-            todayKey, totals.filterKeys { it in period }, books,
-            ownSessions, adjustments.filter { it.dayKey in period }, nowEpochMs,
+            todayKey, totals.filterKeys { it.startsWith(prefix) }, books,
+            ownSessions, adjustments.filter { it.dayKey.startsWith(prefix) }, nowEpochMs,
         )
         if (all.totalSeconds <= 0) return null
-        val monthly = period.months.map { LongHistory.month(it, todayKey, totals, goals, fallbackGoal) }
-        val byMonth = all.months.associateBy { it.month }
+        val summary = LongHistory.month(month, todayKey, totals, goals, fallbackGoal)
         return Report(
-            period = period,
-            // A session begun before midnight on New Year's Eve can still be adding to the old year.
-            soFar = todayKey in period || ownSessions.any { it.endEpochMs == null },
+            month = month,
+            // A session begun before midnight on the last day can still be adding to the month before.
+            soFar = todayKey.startsWith(prefix) || ownSessions.any { it.endEpochMs == null },
             seconds = all.totalSeconds,
             daysRead = all.daysRead,
             sessions = ownSessions.size,
-            goalsMet = monthly.sumOf { it.goalsMet },
-            goalDays = monthly.sumOf { it.goalDays },
+            goalsMet = summary.goalsMet,
+            goalDays = summary.goalDays,
             longestDay = all.bestDayKey?.takeIf { all.daysRead > 1 }
                 ?.let { DayStat(it, all.bestSeconds, History.goalFor(it, goals, fallbackGoal)) },
-            finishes = finishes.filter { it.dayKey in period },
+            hours = TimeOfDay.shown(ownSessions, zone, nowEpochMs),
+            finishes = finishes.filter { it.dayKey.startsWith(prefix) },
             books = all.books,
             unassignedSeconds = all.unassignedSeconds,
             unassignedDays = all.unassignedDays,
-            months = if (period.month != null) emptyList() else period.months.map { byMonth[it] ?: MonthTotal(it, 0) },
         )
     }
 }

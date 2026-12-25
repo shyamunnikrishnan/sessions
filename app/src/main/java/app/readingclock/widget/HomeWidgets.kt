@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +66,7 @@ abstract class HomeWidget(
                     .collectLatest { data = WidgetDataLoader.load(app, withBook) }
             }
             DisposableEffect(Unit) { onDispose { HomeWidgetsRefresher.onSessionEnd(app, this@HomeWidget, id) } }
-            Content(data)
+            CompositionLocalProvider(LocalAccent provides data.accent) { Content(data) }
         }
     }
 }

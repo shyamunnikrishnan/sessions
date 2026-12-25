@@ -13,22 +13,25 @@ import app.readingclock.data.DailyGoal
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
-import app.readingclock.domain.AllTime
 import app.readingclock.domain.BookFinish
 import app.readingclock.domain.BookTotal
 import app.readingclock.domain.Consistency
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.GoalDays
 import app.readingclock.domain.History
-import app.readingclock.domain.LongHistory
+import app.readingclock.domain.Pages
+import app.readingclock.domain.ReadSummary
+import app.readingclock.domain.Reads
 import app.readingclock.domain.Report
-import app.readingclock.domain.ReportPeriod
 import app.readingclock.domain.Reports
+import app.readingclock.domain.Stats
 import app.readingclock.ui.rememberNow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.YearMonth
 import java.time.ZoneId
 
 private class Tables(
@@ -41,7 +44,7 @@ private class Tables(
     val running: Boolean,
 )
 
-/** Everything the History views draw that takes a pass over the whole history to work out. */
+/** What the History and Stats tabs draw, as far as it takes a pass over the whole history to work out. */
 internal class HistoryData(
     val settings: Settings,
     val now: Long,
@@ -58,9 +61,11 @@ internal class HistoryData(
     val consistency: Consistency,
     /** Books being read or ever finished, for the Time per book switcher. */
     val bookTotals: List<BookTotal>,
-    val allTime: AllTime,
     private val finishes: List<BookFinish>,
 ) {
+    private val zone = ZoneId.systemDefault()
+    private val pagesByDay by lazy { Pages.readByDay(books, reads, sessions) }
+
     /** The goal of each day up to today, and of the days before the first one recorded. */
     val goals: Map<String, Long> get() = goalDays.byDay
     val fallbackGoal: Long get() = goalDays.before
@@ -68,9 +73,22 @@ internal class HistoryData(
     /** The goal now in force: 0 when goals are switched off. */
     val currentGoal: Long get() = settings.effectiveGoalSeconds
 
-    /** Null when nothing was read in [period]. */
-    fun report(period: ReportPeriod): Report? =
-        Reports.of(period, todayKey, totals, goals, fallbackGoal, books, sessions, adjustments, finishes, now)
+    /** Null when nothing was read in [month]. Goes through the whole history: see [rememberWorkedOut]. */
+    fun report(month: YearMonth): Report? =
+        Reports.of(month, todayKey, totals, goals, fallbackGoal, books, sessions, adjustments, finishes, zone, now)
+
+    /** Of all time when [year] is null. As slow as [report]. */
+    fun stats(year: Int?, weekStart: DayOfWeek): Stats = Stats.of(
+        year, todayKey, totals, goals, fallbackGoal, books, sessions, adjustments, finishes, pagesByDay, weekStart, zone, now,
+    )
+
+    /** The years Stats can show, oldest first. */
+    val years: List<Int> = Stats.years(todayKey, totals, finishes)
+
+    /** Of the finished reads that have time. */
+    fun summaries(bookId: Long): List<ReadSummary> = booksById[bookId]?.let {
+        Reads.summaries(it, reads, sessions, adjustments, zone, settings.resetHour, now)
+    }.orEmpty()
 
     /** Sessions and adjustments of one day, in time order. */
     fun entries(dayKey: String): List<Any> =
@@ -105,7 +123,6 @@ private fun build(tables: Tables, now: Long): HistoryData {
             tables.books.filter { it.status == BookStatus.READING || it.status == BookStatus.FINISHED || it.id in readBefore },
             tables.sessions, tables.adjustments, now,
         ),
-        allTime = LongHistory.allTime(todayKey, totals, tables.books, tables.sessions, tables.adjustments, now),
         finishes = Reports.finishes(tables.books, tables.reads, ZoneId.systemDefault(), st.resetHour),
     )
 }
@@ -130,4 +147,18 @@ internal fun rememberHistoryData(app: ReadingClockApp): HistoryData? {
         tables?.let { value = withContext(Dispatchers.Default) { build(it, now) } }
     }
     return data
+}
+
+internal class WorkedOut<T>(val choice: Any?, val result: T)
+
+/**
+ * [work] done off the main thread for [choice], and again when [data] changes. Null until there is a
+ * result for this choice; one from older data stays until the new one is ready, so nothing flickers.
+ */
+@Composable
+internal fun <T> rememberWorkedOut(data: Any?, choice: Any?, work: () -> T): WorkedOut<T>? {
+    val latest by produceState<WorkedOut<T>?>(null, data, choice) {
+        value = withContext(Dispatchers.Default) { WorkedOut(choice, work()) }
+    }
+    return latest?.takeIf { it.choice == choice }
 }

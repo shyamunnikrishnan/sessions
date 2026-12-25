@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -29,6 +32,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,9 +49,12 @@ import app.readingclock.data.BackupException
 import app.readingclock.data.Portability
 import app.readingclock.data.Settings
 import app.readingclock.data.ThemeMode
+import app.readingclock.domain.Accent
+import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
 import app.readingclock.domain.Durations
 import app.readingclock.domain.GoodreadsImport
+import app.readingclock.domain.Rgb
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
@@ -55,7 +62,9 @@ import app.readingclock.ui.SwitchRow
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.formatHour
 import app.readingclock.ui.formatTime
+import app.readingclock.ui.sheets.AccentPreview
 import app.readingclock.ui.sheets.AppSheet
+import app.readingclock.ui.sheets.ColourSheet
 import app.readingclock.ui.sheets.PageField
 import app.readingclock.ui.sheets.SheetButtons
 import app.readingclock.ui.sheets.SheetTitle
@@ -262,6 +271,9 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                     { mode -> scope.launch { app.prefs.setTheme(mode); app.timerEffects.refresh() } },
                     Modifier.fillMaxWidth(),
                 )
+                AccentChoice(st) { source, color ->
+                    app.appScope.launch { app.prefs.setAccent(source, color); app.timerEffects.refresh() }
+                }
             }
             Hairline()
         }
@@ -339,6 +351,37 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                 importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
             }
         }
+    }
+}
+
+/** Orange, the current book's cover, or a colour from the wheel. */
+@Composable
+private fun AccentChoice(st: Settings, onChange: (AccentSource, String?) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) ColourSheet(
+        "Accent colour", st.accentColor ?: Rgb.hex(Accent.ORANGE.dark),
+        onSave = { onChange(AccentSource.OWN, it) }, onDismiss = { picking = false },
+    ) { AccentPreview(it) }
+
+    Text("Accent colour", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
+    Column(Modifier.selectableGroup()) {
+        @Composable
+        fun choice(source: AccentSource, title: String, caption: String?, onClick: () -> Unit) {
+            val on = st.accentSource == source
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = on, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(title, style = Type.body, color = tokens.inkPrimary)
+                    if (caption != null) Text(caption, style = Type.caption, color = tokens.inkSecondary)
+                }
+                RadioButton(selected = on, onClick = null)
+            }
+        }
+        choice(AccentSource.ORANGE, "Orange", null) { onChange(AccentSource.ORANGE, st.accentColor) }
+        choice(AccentSource.COVER, "From the cover", "Changes with the book you're reading") { onChange(AccentSource.COVER, st.accentColor) }
+        choice(AccentSource.OWN, "Own colour", st.accentColor ?: "Any colour you like") { picking = true }
     }
 }
 

@@ -5,10 +5,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.readingclock.MainActivity
 import app.readingclock.R
+import app.readingclock.domain.Accent
+import app.readingclock.domain.Ground
 import app.readingclock.domain.MainNumber
 import app.readingclock.domain.TimerSnapshot
 
@@ -33,7 +36,7 @@ class ReadingNotification(private val context: Context) {
     }
 
     /** Posts or updates the notification while running; removes it when paused or switched off. */
-    fun update(snap: TimerSnapshot, nowEpochMs: Long) {
+    fun update(snap: TimerSnapshot, nowEpochMs: Long, accent: Accent) {
         val manager = NotificationManagerCompat.from(context)
         if (!snap.isRunning || !snap.showNotification) {
             // A programmatic cancel does not fire the delete intent, so it is never re-posted.
@@ -70,6 +73,7 @@ class ReadingNotification(private val context: Context) {
             .setDeleteIntent(TimerActions.pendingIntent(context, TimerActions.NOTIFICATION_DISMISSED))
             .addAction(0, "Pause", TimerActions.pendingIntent(context, TimerActions.PAUSE))
             .addAction(0, "+${formatStep(snap.stepSeconds)}", TimerActions.pendingIntent(context, TimerActions.STEP_FORWARD))
+            .apply { if (accent != Accent.ORANGE) setColor(accent.on(systemGround())) }
             .build()
 
         try {
@@ -77,6 +81,12 @@ class ReadingNotification(private val context: Context) {
         } catch (_: SecurityException) {
             // Notification permission was revoked; the widget still works.
         }
+    }
+
+    /** The notification shade follows the phone's theme, not the one picked in the app. */
+    private fun systemGround(): Ground {
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return if (night == Configuration.UI_MODE_NIGHT_YES) Ground.DARK else Ground.LIGHT
     }
 
     private fun openAppIntent(): PendingIntent =
