@@ -1,0 +1,233 @@
+package app.readingclock.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.readingclock.domain.BackupFailure
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.io.File
+
+private val Context.dataStore by preferencesDataStore(name = "app_prefs")
+
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
+
+data class Settings(
+    val goalSeconds: Long = DEFAULT_GOAL_SECONDS,
+    val resetHour: Int = DEFAULT_RESET_HOUR,
+    val stepSeconds: Long = DEFAULT_STEP_SECONDS,
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val activeBookId: Long? = null,
+    /** Show the ongoing notification while reading (Settings switch, on by default). */
+    val ongoingNotification: Boolean = true,
+    /** False = read without a daily goal; [goalSeconds] is kept for when it is switched back on. */
+    val goalEnabled: Boolean = true,
+    /** Main number: true = time read, counting up; false = time left to the goal. */
+    val countUp: Boolean = false,
+    /** Offer to note the page after stopping the timer. */
+    val pagePrompt: Boolean = false,
+    /** How long a book must have been read before its time left is shown. */
+    val timeLeftAfterMinutes: Int = DEFAULT_TIME_LEFT_AFTER_MIN,
+    /** Show the time left in a book, and the message asking for its pages. */
+    val timeLeftEnabled: Boolean = true,
+) {
+    /** The goal to store for a new day: 0 when goals are off. */
+    val effectiveGoalSeconds: Long get() = if (goalEnabled) goalSeconds else 0L
+
+    /** How long a book must have been read before its time left is shown; never when that is switched off. */
+    val timeLeftAfterSeconds: Long get() = if (timeLeftEnabled) timeLeftAfterMinutes * 60L else Long.MAX_VALUE
+
+    companion object {
+        const val DEFAULT_GOAL_SECONDS = 2 * 60 * 60L
+        const val DEFAULT_RESET_HOUR = 4
+        const val DEFAULT_STEP_SECONDS = 30L
+        const val DEFAULT_TIME_LEFT_AFTER_MIN = 60
+        const val MIN_TIME_LEFT_AFTER_MIN = 30
+    }
+}
+
+/** Automatic backup on this phone. Not a setting: it is in no backup, and a restore leaves it alone. */
+data class AutoBackupState(
+    /** Tree URI of the folder; null = off. */
+    val folder: String? = null,
+    val folderName: String? = null,
+    /** Document URIs of the copies written to the folder, oldest first. */
+    val copies: List<String> = emptyList(),
+    /** A copy being written; still here at the next run if that one was cut off. */
+    val unfinished: String? = null,
+    val savedAtEpochMs: Long? = null,
+    /** What the last copy held, to tell whether anything changed since. */
+    val fingerprint: String? = null,
+    val failure: BackupFailure? = null,
+    val failureClosed: Boolean = false,
+) {
+    val showOnToday: Boolean get() = folder != null && failure != null && !failureClosed
+}
+
+class AppPrefs(private val context: Context) {
+
+    /** In the no-backup folder, so Android's own backup never carries it to another phone. */
+    private val phone by lazy {
+        PreferenceDataStoreFactory.create { File(context.noBackupFilesDir, "phone.preferences_pb") }
+    }
+
+    private object PhoneKeys {
+        val folder = stringPreferencesKey("auto_backup_folder")
+        val folderName = stringPreferencesKey("auto_backup_folder_name")
+        /** The folder that the copies, date and fingerprint belong to. Kept while switched off. */
+        val copiesFolder = stringPreferencesKey("auto_backup_copies_folder")
+        val copies = stringPreferencesKey("auto_backup_copies")
+        val unfinished = stringPreferencesKey("auto_backup_unfinished")
+        val savedAt = longPreferencesKey("auto_backup_saved_at")
+        val fingerprint = stringPreferencesKey("auto_backup_fingerprint")
+        val failure = stringPreferencesKey("auto_backup_failure")
+        val failureClosed = booleanPreferencesKey("auto_backup_failure_closed")
+    }
+
+    private object Keys {
+        val goal = longPreferencesKey("goal_seconds")
+        val resetHour = intPreferencesKey("day_reset_hour")
+        val step = longPreferencesKey("step_seconds")
+        val theme = stringPreferencesKey("theme")
+        val activeBook = longPreferencesKey("active_book_id")
+        val ongoingNotification = booleanPreferencesKey("ongoing_notification")
+        val goalEnabled = booleanPreferencesKey("goal_enabled")
+        val countUp = booleanPreferencesKey("count_up")
+        val pagePrompt = booleanPreferencesKey("page_prompt")
+        val timeLeftAfter = intPreferencesKey("time_left_after_minutes")
+        val timeLeftEnabled = booleanPreferencesKey("time_left_enabled")
+        val pagesHintClosedDay = stringPreferencesKey("pages_hint_closed_day")
+        val isbnsWithoutPages = stringSetPreferencesKey("isbns_without_pages")
+        val pageLookupRetryAt = longPreferencesKey("page_lookup_retry_at")
+    }
+
+    val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
+
+    /** The day the "add pages" message was last closed: it stays away until the next one. Not a setting, so not backed up. */
+    val pagesHintClosedDay: Flow<String?> = context.dataStore.data.map { it[Keys.pagesHintClosedDay] }
+
+    suspend fun current(): Settings = settings.first()
+
+    suspend fun setGoalSeconds(value: Long) = edit { it[Keys.goal] = value }
+    suspend fun setResetHour(value: Int) = edit { it[Keys.resetHour] = value }
+    suspend fun setStepSeconds(value: Long) = edit { it[Keys.step] = value }
+    suspend fun setTheme(value: ThemeMode) = edit { it[Keys.theme] = value.name }
+    suspend fun setOngoingNotification(value: Boolean) = edit { it[Keys.ongoingNotification] = value }
+    suspend fun setGoalEnabled(value: Boolean) = edit { it[Keys.goalEnabled] = value }
+    suspend fun setCountUp(value: Boolean) = edit { it[Keys.countUp] = value }
+    suspend fun setPagePrompt(value: Boolean) = edit { it[Keys.pagePrompt] = value }
+    suspend fun setTimeLeftAfterMinutes(value: Int) =
+        edit { it[Keys.timeLeftAfter] = value.coerceAtLeast(Settings.MIN_TIME_LEFT_AFTER_MIN) }
+    suspend fun setTimeLeftEnabled(value: Boolean) = edit { it[Keys.timeLeftEnabled] = value }
+    suspend fun setPagesHintClosedDay(dayKey: String) = edit { it[Keys.pagesHintClosedDay] = dayKey }
+
+    /** ISBNs Open Library has no page count for, and when a failed lookup may be tried again. Not settings, so not backed up. */
+    suspend fun isbnsWithoutPages(): Set<String> = context.dataStore.data.first()[Keys.isbnsWithoutPages].orEmpty()
+    suspend fun addIsbnWithoutPages(isbn: String) =
+        edit { it[Keys.isbnsWithoutPages] = it[Keys.isbnsWithoutPages].orEmpty() + isbn }
+    suspend fun pageLookupRetryAt(): Long = context.dataStore.data.first()[Keys.pageLookupRetryAt] ?: 0
+    suspend fun setPageLookupRetryAt(epochMs: Long) = edit { it[Keys.pageLookupRetryAt] = epochMs }
+
+    val autoBackup: Flow<AutoBackupState> by lazy {
+        phone.data.map { p ->
+            AutoBackupState(
+                folder = p[PhoneKeys.folder],
+                folderName = p[PhoneKeys.folderName],
+                copies = p.copies(),
+                unfinished = p[PhoneKeys.unfinished],
+                savedAtEpochMs = p[PhoneKeys.savedAt],
+                fingerprint = p[PhoneKeys.fingerprint],
+                failure = p[PhoneKeys.failure]?.let { name -> BackupFailure.entries.firstOrNull { it.name == name } ?: BackupFailure.OTHER },
+                failureClosed = p[PhoneKeys.failureClosed] ?: false,
+            )
+        }
+    }
+
+    /** Null switches it off. Picking the same folder again carries on with the copies already there. */
+    suspend fun setAutoBackupFolder(folder: String?, name: String?) {
+        phone.edit {
+            it.remove(PhoneKeys.failure)
+            it.remove(PhoneKeys.failureClosed)
+            if (folder == null) {
+                it.remove(PhoneKeys.folder)
+                it.remove(PhoneKeys.folderName)
+                return@edit
+            }
+            if (it[PhoneKeys.copiesFolder] != folder) {
+                it.clear()
+                it[PhoneKeys.copiesFolder] = folder
+            }
+            it[PhoneKeys.folder] = folder
+            if (name != null) it[PhoneKeys.folderName] = name else it.remove(PhoneKeys.folderName)
+        }
+    }
+
+    suspend fun setAutoBackupUnfinished(copy: String) {
+        phone.edit { it[PhoneKeys.unfinished] = copy }
+    }
+
+    suspend fun autoBackupSaved(copy: String, atEpochMs: Long, fingerprint: String) {
+        phone.edit {
+            // More than are ever kept, so copies that couldn't be deleted yet aren't forgotten.
+            it[PhoneKeys.copies] = (it.copies() + copy).takeLast(50).joinToString("\n")
+            it[PhoneKeys.savedAt] = atEpochMs
+            it[PhoneKeys.fingerprint] = fingerprint
+            it.remove(PhoneKeys.unfinished)
+            it.remove(PhoneKeys.failure)
+            it.remove(PhoneKeys.failureClosed)
+        }
+    }
+
+    /** The folder is fine and nothing changed since the last copy. */
+    suspend fun autoBackupUpToDate() {
+        phone.edit {
+            it.remove(PhoneKeys.unfinished)
+            it.remove(PhoneKeys.failure)
+            it.remove(PhoneKeys.failureClosed)
+        }
+    }
+
+    suspend fun autoBackupFailed(why: BackupFailure) {
+        phone.edit {
+            it[PhoneKeys.failure] = why.name
+            it.remove(PhoneKeys.failureClosed)
+        }
+    }
+
+    /** Hides the message on Today. Settings goes on saying what is wrong. */
+    suspend fun closeAutoBackupFailure() {
+        phone.edit { it[PhoneKeys.failureClosed] = true }
+    }
+
+    private fun Preferences.copies(): List<String> = this[PhoneKeys.copies]?.split("\n").orEmpty()
+
+    suspend fun setActiveBookId(value: Long?) = edit {
+        if (value == null) it.remove(Keys.activeBook) else it[Keys.activeBook] = value
+    }
+
+    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.dataStore.edit(block)
+    }
+
+    private fun Preferences.toSettings() = Settings(
+        goalSeconds = this[Keys.goal] ?: Settings.DEFAULT_GOAL_SECONDS,
+        resetHour = this[Keys.resetHour] ?: Settings.DEFAULT_RESET_HOUR,
+        stepSeconds = this[Keys.step] ?: Settings.DEFAULT_STEP_SECONDS,
+        theme = this[Keys.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+        activeBookId = this[Keys.activeBook],
+        ongoingNotification = this[Keys.ongoingNotification] ?: true,
+        goalEnabled = this[Keys.goalEnabled] ?: true,
+        countUp = this[Keys.countUp] ?: false,
+        pagePrompt = this[Keys.pagePrompt] ?: false,
+        timeLeftAfterMinutes = this[Keys.timeLeftAfter] ?: Settings.DEFAULT_TIME_LEFT_AFTER_MIN,
+        timeLeftEnabled = this[Keys.timeLeftEnabled] ?: true,
+    )
+}

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beside the cover on the large widget: title, page and time left. Sizes and title lines are set in code. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_vertical"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/widget_book_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="serif"
+        android:lineSpacingMultiplier="0.95"
+        android:maxLines="3"
+        android:textColor="@color/ink_primary"
+        android:textSize="16dp" />
+
+    <TextView
+        android:id="@+id/widget_book_page"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/ink_secondary"
+        android:textSize="13dp" />
+
+    <TextView
+        android:id="@+id/widget_book_left"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/ink_secondary"
+        android:textSize="13dp" />
+</LinearLayout>

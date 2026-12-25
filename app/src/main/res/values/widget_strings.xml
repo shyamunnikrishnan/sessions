@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_tall_label">Tall clock</string>
+    <string name="widget_tall_description">Your daily reading countdown, with play, pause and ±30s.</string>
+    <string name="widget_small_label">Small clock</string>
+    <string name="widget_small_description">The ring and the time, with play and pause.</string>
+    <string name="widget_wide_label">Wide clock</string>
+    <string name="widget_wide_description">The clock beside your book, with play, pause and ±30s.</string>
+    <string name="widget_large_label">Large clock</string>
+    <string name="widget_large_description">The clock, your book with its cover and time left, and the last 7 days.</string>
+    <string name="widget_reading">Reading</string>
+    <string name="widget_paused">Paused</string>
+    <string name="widget_choose_book">Choose a book</string>
+    <string name="widget_dial">Today\'s reading</string>
+    <string name="widget_play">Start reading</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_step_back">Take off %1$s</string>
+    <string name="widget_step_forward">Add %1$s</string>
+    <string name="widget_week">Last 7 days</string>
+</resources>

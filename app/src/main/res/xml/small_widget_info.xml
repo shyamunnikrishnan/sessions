@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small 2×2 widget. updatePeriodMillis="0": Android never polls it; the app redraws it on change. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_small_description"
+    android:initialLayout="@layout/widget_small_loading"
+    android:minWidth="140dp"
+    android:minHeight="140dp"
+    android:minResizeWidth="130dp"
+    android:minResizeHeight="130dp"
+    android:previewLayout="@layout/widget_small_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

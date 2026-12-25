@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light mode (Warm Paper). -->
+<resources>
+    <color name="surface">#F6F2EB</color>
+    <color name="surface_elevated">#EAE2D6</color>
+    <color name="ring_track">#DDD4C6</color>
+    <color name="ink_primary">#2B211A</color>
+    <color name="ink_secondary">#665A51</color>
+    <color name="tick_mark">#9B8E83</color>
+    <color name="accent">#BD4B26</color>
+    <color name="on_accent">#FDFBF8</color>
+    <color name="ring_paused">#968A7E</color>
+    <color name="spine_white">#B8AB9C</color>
+</resources>

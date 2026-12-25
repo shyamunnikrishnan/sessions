@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Book title on the tall and wide widgets: system serif, two lines unless set in code, ends in "…". No marquee. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_book_title"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center_vertical"
+    android:ellipsize="end"
+    android:fontFamily="serif"
+    android:lineSpacingMultiplier="0.95"
+    android:maxLines="2"
+    android:textColor="@color/ink_primary"
+    android:textSize="11sp" />

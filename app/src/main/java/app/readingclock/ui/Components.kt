@@ -1,0 +1,269 @@
+package app.readingclock.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.readingclock.domain.SpineColors
+import app.readingclock.ui.theme.LightTokens
+import app.readingclock.ui.theme.Type
+import app.readingclock.ui.theme.tokens
+import coil3.compose.AsyncImage
+
+fun parseHex(hex: String?, fallback: Color): Color =
+    hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: fallback
+
+/** A spine colour as a background. White gets an outline in light mode, where it would vanish. */
+@Composable
+fun Modifier.spineFill(hex: String?, shape: Shape): Modifier {
+    val t = tokens
+    return background(parseHex(hex, t.ringTrack), shape)
+        .then(if (!t.isDark && SpineColors.isWhite(hex)) Modifier.border(1.dp, t.tickMark, shape) else Modifier)
+}
+
+/** A title, an optional caption and a switch; the whole row toggles it. */
+@Composable
+fun SwitchRow(title: String, caption: String?, checked: Boolean, horizontalPadding: Dp = 20.dp, onChange: (Boolean) -> Unit) {
+    val t = tokens
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = Type.body, color = t.inkPrimary)
+            if (caption != null) Text(caption, style = Type.caption, color = t.inkSecondary)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = t.onAccent, checkedTrackColor = t.accent,
+                uncheckedThumbColor = t.inkSecondary, uncheckedTrackColor = t.surfaceElevated, uncheckedBorderColor = t.tickMark,
+            ),
+        )
+    }
+}
+
+/** A 1dp `ring_track` divider: the only way sections are separated. */
+@Composable
+fun Hairline(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(tokens.ringTrack))
+}
+
+/** One line of a summary or report: what it is, and its value in bold. */
+@Composable
+fun Fact(label: String, value: String) {
+    // A value that doesn't fit beside its label, at large text sizes, goes under it.
+    FlowRow(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(end = 12.dp))
+        Text(value, style = Type.bodyBold, color = tokens.inkPrimary)
+    }
+}
+
+/** 18sp heading on the left, optional 13sp accent text action on the right. */
+@Composable
+fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = Type.heading, color = tokens.inkPrimary, modifier = Modifier.weight(1f))
+        if (action != null) TextAction(action, onAction)
+    }
+}
+
+@Composable
+fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = Type.captionMedium, color = tokens.accent)
+    }
+}
+
+/** Muted pill button (`surface_elevated`), as used for ±step. */
+@Composable
+fun Pill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    horizontalPadding: Dp = 16.dp,
+) {
+    val t = tokens
+    Box(
+        modifier
+            .height(height)
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) t.accent else t.surfaceElevated)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = Type.captionBold,
+            color = when {
+                selected -> t.onAccent
+                enabled -> t.inkSecondary
+                else -> t.inkSecondary.copy(alpha = 0.4f)
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+/** Connected segmented control. */
+@Composable
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val t = tokens
+    Row(
+        modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(t.surfaceElevated)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(if (on) t.accent else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = Type.captionMedium, color = if (on) t.onAccent else t.inkSecondary, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** The 6×24dp book spine bar in log rows. */
+@Composable
+fun SpineBar(color: String?, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(width = 6.dp, height = 24.dp)
+            .spineFill(color, RoundedCornerShape(2.dp)),
+    )
+}
+
+/**
+ * A book's cover: the cached Open Library image when there is one, over a generated literary
+ * cover (spine colour plus the title in Newsreader) that shows offline or while loading.
+ */
+@Composable
+fun BookCover(title: String, spineColor: String, coverUrl: String?, modifier: Modifier = Modifier, showTitle: Boolean = true) {
+    // The generated title hides once a real cover has loaded, so it never peeks out beside it.
+    var loaded by remember(coverUrl) { mutableStateOf(false) }
+    Box(modifier.spineFill(spineColor, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+        if (showTitle && !loaded) {
+            Text(
+                title,
+                style = Type.bookTitle,
+                color = if (SpineColors.isWhite(spineColor)) LightTokens.inkPrimary else Color(0xFFF5EFE8),
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+        }
+        if (coverUrl != null) {
+            AsyncImage(
+                model = coverUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}
+
+/** A row of three cells used in sheets: label, value and controls. */
+@Composable
+fun SheetRow(label: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = Type.body, color = tokens.inkSecondary, modifier = Modifier.width(72.dp))
+        content()
+    }
+}
+
+/** A small round swatch for picking a spine colour. */
+@Composable
+fun Swatch(hex: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val t = tokens
+    Box(
+        modifier
+            .height(48.dp)
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                // First, so it is drawn over the outline white has in light mode. The usual ring is the
+                // same off-white as the white swatch in dark mode.
+                .then(if (selected) Modifier.border(2.dp, if (SpineColors.isWhite(hex)) t.accent else t.inkPrimary, CircleShape) else Modifier)
+                .spineFill(hex, CircleShape),
+        )
+    }
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Sessions</string>
+    <string name="channel_reading">Reading timer</string>
+    <string name="channel_reading_description">Shows the live timer while you read.</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark mode (Deep Espresso), the primary theme. -->
+<resources>
+    <color name="surface">#1C1714</color>
+    <color name="surface_elevated">#2A231F</color>
+    <color name="ring_track">#3B322C</color>
+    <color name="ink_primary">#F5EFE8</color>
+    <color name="ink_secondary">#ABA097</color>
+    <color name="tick_mark">#72665D</color>
+    <color name="accent">#EC7854</color>
+    <color name="on_accent">#1C1714</color>
+    <color name="ring_paused">#7A6D63</color>
+    <color name="spine_white">#F5EFE8</color>
+</resources>

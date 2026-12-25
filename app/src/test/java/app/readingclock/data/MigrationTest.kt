@@ -1,0 +1,77 @@
+package app.readingclock.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+import java.sql.Connection
+import java.sql.DriverManager
+
+/** Runs the real statements of the migration in SQLite, on databases made from the exported schemas. */
+class MigrationTest {
+    private val tables = listOf("books", "sessions", "adjustments", "daily_goals")
+
+    private fun schema(version: Int): JSONObject =
+        JSONObject(File("schemas/app.readingclock.data.AppDatabase/$version.json").readText()).getJSONObject("database")
+
+    private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+
+    private fun create(version: Int): Connection = DriverManager.getConnection("jdbc:sqlite::memory:").also { db ->
+        db.run("PRAGMA foreign_keys = ON")
+        schema(version).getJSONArray("entities").objects().forEach { e ->
+            val name = e.getString("tableName")
+            db.run(e.getString("createSql").replace("\${TABLE_NAME}", name))
+            e.optJSONArray("indices")?.objects()?.forEach { db.run(it.getString("createSql").replace("\${TABLE_NAME}", name)) }
+        }
+    }
+
+    private fun Connection.run(sql: String) = createStatement().use { it.execute(sql) }
+
+    private fun Connection.rows(sql: String): List<List<Any?>> = createStatement().use { s ->
+        s.executeQuery(sql).use { r -> buildList { while (r.next()) add((1..r.metaData.columnCount).map { r.getObject(it) }) } }
+    }
+
+    private fun filled(): Connection = create(2).apply {
+        run("INSERT INTO books VALUES (1,'Emma','Jane Austen',NULL,'#A94F35','978',  'finished',10,20,401,12), (2,'Dune','','https://x','#123456',NULL,'reading',11,NULL,0,NULL), (5,'Old','',NULL,'#123456',NULL,'archived',12,NULL,NULL,NULL)")
+        run("INSERT INTO sessions VALUES (1,'2026-12-01',1,100,200,30), (2,'2026-12-02',NULL,300,400,NULL), (9,'2026-12-03',2,500,NULL,NULL)")
+        run("INSERT INTO adjustments VALUES (1,'2026-12-01',1,-30,150), (4,'2026-12-02',NULL,60,350)")
+        run("INSERT INTO daily_goals VALUES ('2026-12-01',7200), ('2026-12-02',0)")
+    }
+
+    private fun Connection.migrate() = AppDatabase.SQL_2_3.forEach { run(it) }
+
+    @Test fun everyRowIsKept() {
+        val db = filled()
+        // By name, so a column in another place would be noticed.
+        val columns = tables.associateWith { t -> db.rows("PRAGMA table_info($t)").joinToString { it[1] as String } }
+        fun all() = tables.associateWith { t -> db.rows("SELECT ${columns[t]} FROM $t ORDER BY 1") }
+        val before = all()
+        assertEquals(listOf(3, 3, 2, 2), tables.map { before.getValue(it).size })
+        db.migrate()
+        assertEquals(before, all())
+        // Every book is one read.
+        assertEquals(listOf(listOf(0)), db.rows("SELECT COUNT(*) FROM past_reads"))
+        assertEquals(listOf(listOf(0)), db.rows("SELECT (SELECT COUNT(read_id) FROM sessions) + (SELECT COUNT(read_id) FROM adjustments)"))
+    }
+
+    @Test fun theResultIsWhatRoomExpects() {
+        val migrated = filled().apply { migrate() }
+        val fresh = create(3)
+        for (table in tables + "past_reads") {
+            for (pragma in listOf("table_info", "foreign_key_list", "index_list")) {
+                assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), migrated.rows("PRAGMA $pragma($table)"))
+            }
+        }
+        assertEquals(schema(3).getJSONArray("entities").length(), tables.size + 1)
+    }
+
+    @Test fun deletingABookKeepsItsTimeAndDropsItsReads() {
+        val db = filled().apply { migrate() }
+        db.run("INSERT INTO past_reads VALUES (1, 1, 10, 20, 12)")
+        db.run("UPDATE sessions SET read_id = 1 WHERE book_id = 1")
+        db.run("DELETE FROM books WHERE id = 1")
+        assertEquals(emptyList<Any>(), db.rows("SELECT * FROM past_reads"))
+        assertEquals(3, db.rows("SELECT * FROM sessions").size)
+    }
+}
