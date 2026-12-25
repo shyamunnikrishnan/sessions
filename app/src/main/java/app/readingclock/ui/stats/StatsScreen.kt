@@ -1,6 +1,7 @@
 package app.readingclock.ui.stats
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,15 +36,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import app.readingclock.R
 import app.readingclock.ReadingClockApp
 import app.readingclock.domain.BookFinish
 import app.readingclock.domain.Durations
@@ -85,6 +93,9 @@ private const val COVERS_ACROSS = 4
 
 /** How many books or authors are listed before "Show all". */
 private const val TOP = 5
+
+/** The list of years scrolls beyond this. Half a row shows at the end, as a sign that there is more. */
+private val YEARS_HEIGHT = 336.dp
 
 /**
  * Stats: a year on one page, this one so far to begin with, or everything ever read. Sections with
@@ -180,7 +191,7 @@ private fun LazyListScope.statsItems(
 ) {
     // "Mar 3" within a year; over all time a day needs its year.
     val day: (String) -> String = { if (s.year != null) formatShortDay(it) else formatLongDay(it) }
-    item(key = "head", contentType = "head") { Head(s, data.years, onYear) }
+    item(key = "head", contentType = "head") { Head(s, data.years, data.yearsRead, onYear) }
     if (s.isEmpty) {
         item(key = "empty") { QuietLine(if (s.year == null) "Your reading adds up here." else "Nothing read yet this year.") }
         return
@@ -285,16 +296,19 @@ private fun LazyListScope.statsItems(
     }
 }
 
-/** The year in large type with arrows to the others, and what it came to. */
+/** The year in large type with arrows to the others, or "All time" with the list of [yearsRead], and what it came to. */
 @Composable
-private fun Head(s: Stats, years: List<Int>, onYear: (Int) -> Unit) {
+private fun Head(s: Stats, years: List<Int>, yearsRead: List<Int>, onYear: (Int) -> Unit) {
     val t = tokens
     val at = years.indexOf(s.year)
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-            Text(s.year?.toString() ?: "All time", style = Type.dial, color = t.inkPrimary)
-            val since = s.firstKey?.takeIf { s.year == null }?.let { "since ${LocalDate.parse(it).format(monthYear)}" }
-            (if (s.soFar) "so far" else since)?.let { Text(it, style = Type.caption, color = t.inkSecondary) }
+        if (s.year == null) {
+            AllTime(s.firstKey, yearsRead, onYear, Modifier.weight(1f))
+        } else {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+                Text("${s.year}", style = Type.dial, color = t.inkPrimary)
+                if (s.soFar) Text("so far", style = Type.caption, color = t.inkSecondary)
+            }
         }
         if (s.year != null && years.size > 1) {
             Pager("", "year", canGoBack = at > 0, canGoForward = at < years.lastIndex, onBack = { onYear(years[at - 1]) }, onForward = { onYear(years[at + 1]) })
@@ -313,6 +327,42 @@ private fun Head(s: Stats, years: List<Int>, onYear: (Int) -> Unit) {
         }
     }
     if (figures.isNotEmpty()) Hairline(Modifier.padding(top = 8.dp))
+}
+
+/** The headline of All time. With any [years], a tap on it lists them. */
+@Composable
+private fun AllTime(firstKey: String?, years: List<Int>, onYear: (Int) -> Unit, modifier: Modifier) {
+    val t = tokens
+    var open by remember { mutableStateOf(false) }
+    val choose = if (years.isEmpty()) Modifier else {
+        Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.DropdownList, onClickLabel = "Choose a year") { open = true }
+    }
+    Box(modifier) {
+        Column(choose.heightIn(min = 48.dp).semantics(mergeDescendants = true) { heading() }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("All time", style = Type.dial, color = t.inkPrimary, modifier = Modifier.weight(1f, fill = false))
+                if (years.isNotEmpty()) {
+                    Icon(painterResource(R.drawable.app_ic_chevron_down), null, Modifier.padding(horizontal = 4.dp), tint = t.inkSecondary)
+                }
+            }
+            firstKey?.let { Text("since ${LocalDate.parse(it).format(monthYear)}", style = Type.caption, color = t.inkSecondary) }
+        }
+        DropdownMenu(
+            open, { open = false }, Modifier.heightIn(max = YEARS_HEIGHT),
+            offset = DpOffset(0.dp, 4.dp), shape = RoundedCornerShape(12.dp), containerColor = t.surfaceElevated, border = BorderStroke(1.dp, t.ringTrack),
+        ) {
+            years.forEach { year ->
+                DropdownMenuItem(
+                    { Text("$year", style = Type.bodyMedium, color = t.inkPrimary) },
+                    onClick = {
+                        open = false
+                        onYear(year)
+                    },
+                    modifier = Modifier.semantics { role = Role.Button },
+                )
+            }
+        }
+    }
 }
 
 private fun number(n: Int): String = "%,d".format(Locale.US, n)

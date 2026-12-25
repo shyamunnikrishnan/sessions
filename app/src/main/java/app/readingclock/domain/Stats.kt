@@ -98,8 +98,11 @@ data class Stats(
 
         /** The years to page through, oldest first: those with reading or a finished book, and always this one. */
         fun years(todayKey: String, totals: Map<String, Long>, finishes: List<BookFinish>): List<Int> =
-            (totals.filterValues { it > 0 }.keys.map { it.substring(0, 4).toInt() } + finishes.map { it.dayKey.substring(0, 4).toInt() } + todayKey.substring(0, 4).toInt())
-                .distinct().sorted()
+            (yearsRead(totals, finishes) + todayKey.substring(0, 4).toInt()).distinct().sorted()
+
+        /** The years to choose from, newest first: only those with reading or a finished book, so perhaps not this one. */
+        fun yearsRead(totals: Map<String, Long>, finishes: List<BookFinish>): List<Int> =
+            (totals.filterValues { it > 0 }.keys + finishes.map { it.dayKey }).map { it.substring(0, 4).toInt() }.distinct().sortedDescending()
 
         /** [totals], [goals], [fallbackGoal], [pagesByDay] ([Pages.readByDay]) and the lists cover the whole history. */
         fun of(

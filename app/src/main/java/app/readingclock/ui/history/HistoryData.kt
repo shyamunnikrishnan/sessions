@@ -85,6 +85,9 @@ internal class HistoryData(
     /** The years Stats can show, oldest first. */
     val years: List<Int> = Stats.years(todayKey, totals, finishes)
 
+    /** The years All time offers, newest first. */
+    val yearsRead: List<Int> = Stats.yearsRead(totals, finishes)
+
     /** Of the finished reads that have time. */
     fun summaries(bookId: Long): List<ReadSummary> = booksById[bookId]?.let {
         Reads.summaries(it, reads, sessions, adjustments, zone, settings.resetHour, now)

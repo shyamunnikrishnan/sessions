@@ -81,6 +81,13 @@ class StatsTest {
         assertEquals(listOf(2023, 2025, 2026), Stats.years(today, mapOf("2025-03-01" to 5L, "2024-03-01" to 0L), finishes))
     }
 
+    @Test fun `the years to choose from are newest first, without an empty one`() {
+        val finishes = Reports.finishes(listOf(book(1, finished = "2023-01-01")), emptyList(), zone, 4)
+        assertEquals(listOf(2025, 2023), Stats.yearsRead(mapOf("2025-03-01" to 5L, "2025-04-01" to 5L, "2024-03-01" to 0L, "2026-01-01" to 0L), finishes))
+        assertEquals(listOf(2026), Stats.yearsRead(mapOf("2026-01-01" to 1L), emptyList()))
+        assertEquals(emptyList<Int>(), Stats.yearsRead(emptyMap(), emptyList()))
+    }
+
     @Test fun `nothing at all is empty`() {
         assertTrue(stats(2026, emptyList(), books = emptyList()).isEmpty)
         assertTrue(stats(null, emptyList(), books = emptyList()).isEmpty)
