@@ -48,9 +48,6 @@ import androidx.glance.unit.ColorProvider
 import app.readingclock.MainActivity
 import app.readingclock.R
 import app.readingclock.domain.Accent
-import app.readingclock.domain.Ground
-import app.readingclock.domain.Rgb
-import app.readingclock.domain.SpineColors
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.timer.TimerActions
 
@@ -71,7 +68,7 @@ internal object WidgetColors {
     val inkSecondary = ColorProvider(R.color.ink_secondary)
 }
 
-private fun dayNight(day: Int, night: Int): ColorProvider = ColorProvider(day = Color(day), night = Color(night))
+internal fun dayNight(day: Int, night: Int): ColorProvider = ColorProvider(day = Color(day), night = Color(night))
 
 private fun tint(color: ColorProvider) = ColorFilter.tint(color)
 
@@ -154,7 +151,7 @@ internal fun openBooks(context: Context): Action = actionStartActivity(
     Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_ROLODEX),
 )
 
-/** The book's spine colour and title, or "Choose a book". The defaults are the tall widget's. */
+/** The book's title with a marker in the accent, or "Choose a book". The defaults are the tall widget's. */
 @Composable
 internal fun BookStrip(
     data: WidgetData,
@@ -181,7 +178,7 @@ internal fun BookStrip(
                     modifier = GlanceModifier
                         .size(4.dp, 22.dp)
                         .cornerRadius(2.dp)
-                        .background(spineMarker(snap.activeBookSpineColor)),
+                        .background(WidgetColors.accent),
                 ) {}
                 Spacer(GlanceModifier.width(8.dp))
                 val views = RemoteViews(context.packageName, R.layout.widget_book_title)
@@ -206,13 +203,6 @@ internal fun BookStrip(
         }
     }
 }
-
-/** A spine colour as a marker: darker in light mode or lighter in dark mode when it would vanish there, as white does. */
-internal fun spineMarker(hex: String?): ColorProvider =
-    Rgb.parse(hex).let { if (it == null) WidgetColors.ringPaused else dayNight(SpineColors.marker(it, Ground.LIGHT), SpineColors.marker(it, Ground.DARK)) }
-
-internal fun spineColor(hex: String?): ColorProvider =
-    Rgb.parse(hex).let { if (it == null) WidgetColors.ringPaused else ColorProvider(Color(it)) }
 
 @Composable
 internal fun WeekStrip(week: WeekStats, widthDp: Float, barAreaDp: Float) {

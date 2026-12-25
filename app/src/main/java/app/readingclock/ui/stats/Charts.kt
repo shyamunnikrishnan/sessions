@@ -44,8 +44,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.readingclock.domain.Durations
 import app.readingclock.domain.MonthTotal
 import app.readingclock.domain.WeekTotal
@@ -146,8 +149,25 @@ internal fun TotalsChart(totals: List<Total>) {
     }
 }
 
+/** How the months are written under the weeks. [size] is null for the usual caption size. */
+private class MonthNames(val style: TextStyle, val size: TextUnit?)
+
+/** "Jan" where every month's name fits in [column] with room between them, a little smaller if need be; else "J". */
+@Composable
+private fun monthNames(months: List<MonthTotal>, column: Dp): MonthNames {
+    val measurer = rememberTextMeasurer()
+    val room = with(LocalDensity.current) { (column - 3.dp).toPx() }
+    fun fits(size: TextUnit?) = months.all {
+        val style = if (size == null) Type.captionBold else Type.captionBold.copy(fontSize = size)
+        measurer.measure(it.month.month.getDisplayName(TextStyle.SHORT, Locale.US), style, maxLines = 1).size.width <= room
+    }
+    return listOf(null, 12.sp, 11.sp).firstOrNull(::fits).let { size ->
+        if (size == null && !fits(null)) MonthNames(TextStyle.NARROW, null) else MonthNames(TextStyle.SHORT, size)
+    }
+}
+
 /**
- * A bar for each week of a year, over the letters of its months; the longest carries its time, to
+ * A bar for each week of a year, over the names of its months; the longest carries its time, to
  * give the rest a scale. Each month is a button that opens its report, and what a screen reader
  * hears. Weeks to come have no bar.
  */
@@ -185,20 +205,23 @@ internal fun WeeksChart(weeks: List<WeekTotal>, months: List<MonthTotal>, today:
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = GAP)) {
-                months.forEach { m ->
-                    val current = m.month == YearMonth.from(today)
-                    Text(
-                        m.month.month.getDisplayName(TextStyle.NARROW, Locale.US),
-                        style = if (current) Type.captionBold else Type.caption,
-                        color = when {
-                            current -> t.inkPrimary
-                            m.month > YearMonth.from(today) -> t.inkSecondary.copy(alpha = 0.6f)
-                            else -> t.inkSecondary
-                        },
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        maxLines = 1, softWrap = false, modifier = Modifier.weight(m.month.lengthOfMonth().toFloat()),
-                    )
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = GAP)) {
+                val names = monthNames(months, maxWidth / 12)
+                Row(Modifier.fillMaxWidth()) {
+                    months.forEach { m ->
+                        val current = m.month == YearMonth.from(today)
+                        Text(
+                            m.month.month.getDisplayName(names.style, Locale.US),
+                            style = (if (current) Type.captionBold else Type.caption).let { if (names.size == null) it else it.copy(fontSize = names.size) },
+                            color = when {
+                                current -> t.inkPrimary
+                                m.month > YearMonth.from(today) -> t.inkSecondary.copy(alpha = 0.6f)
+                                else -> t.inkSecondary
+                            },
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 1, softWrap = false, modifier = Modifier.weight(m.month.lengthOfMonth().toFloat()),
+                        )
+                    }
                 }
             }
         }

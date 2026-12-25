@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.content.FileProvider
 import app.readingclock.domain.Export
@@ -14,10 +15,11 @@ import app.readingclock.timer.TimerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Backup, CSV export through the share sheet, copy-as-text, and Goodreads import. */
+/** Backup, CSV export and pictures through the share sheet, copy-as-text, and Goodreads import. */
 class Portability(
     private val context: Context,
     private val db: AppDatabase,
@@ -54,15 +56,37 @@ class Portability(
             dir.listFiles()?.forEach { it.delete() }
             File(dir, name).apply { writeText(text, Charsets.UTF_8) }
         }
+        return Intent.createChooser(send(file, "text/csv", name).putExtra(Intent.EXTRA_SUBJECT, name), name)
+    }
+
+    /**
+     * Writes [picture] to the app's cache as [name].png and returns a share-sheet intent for it. Android has no
+     * field for alt text, so [description] goes along as the label of the shared item, where an app can read it.
+     */
+    suspend fun sharePicture(picture: Bitmap, name: String, description: String): Intent {
+        val file = withContext(Dispatchers.IO) {
+            val all = File(context.cacheDir, "pictures")
+            val now = System.currentTimeMillis()
+            // The app that got the last one may still be sending it, so only older ones go. For the same
+            // reason each has its own folder: the name can come back.
+            all.listFiles()?.forEach { if (now - (it.name.toLongOrNull() ?: 0) !in 0..KEEP_PICTURES_MS) it.deleteRecursively() }
+            val dir = File(all, now.toString()).apply { mkdirs() }
+            File(dir, "$name.png").apply {
+                outputStream().use { if (!picture.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("The picture was not written") }
+            }
+        }
+        return Intent.createChooser(send(file, "image/png", description), null)
+    }
+
+    /** Gives the app that is picked read access to [file], and to nothing else. */
+    private fun send(file: File, mime: String, label: String): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
+        return Intent(Intent.ACTION_SEND).apply {
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, name)
-            clipData = ClipData.newRawUri(name, uri)
+            clipData = ClipData(label, arrayOf(mime), ClipData.Item(uri))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, name)
     }
 
     /** Copies the per-day summary to the clipboard. */
@@ -95,5 +119,9 @@ class Portability(
         }
         plan.toRestore.forEach { planned -> timer.editBook(planned.id) { GoodreadsImport.merge(it, planned) } }
         return plan
+    }
+
+    private companion object {
+        const val KEEP_PICTURES_MS = 60 * 60 * 1000L
     }
 }

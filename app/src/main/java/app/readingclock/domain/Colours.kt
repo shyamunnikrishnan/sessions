@@ -3,11 +3,9 @@ package app.readingclock.domain
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cbrt
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** Colour arithmetic on opaque ARGB ints. No Android here, so all of it can be unit-tested. */
 object Rgb {
@@ -45,35 +43,8 @@ object Rgb {
     }
 }
 
-/** What the colour wheel works in: [hue] 0–360, [saturation] and [value] (brightness) 0–1. */
-data class Hsv(val hue: Float, val saturation: Float, val value: Float) {
-
-    fun toRgb(): Int {
-        fun channel(n: Int): Int {
-            val k = (n + hue / 60f) % 6f
-            return ((value - value * saturation * minOf(k, 4f - k).coerceIn(0f, 1f)) * 255).roundToInt()
-        }
-        return Rgb.of(channel(5), channel(3), channel(1))
-    }
-
-    companion object {
-        /** A grey has no hue and black no saturation either; those are taken from [like], so the wheel's marker stays put. */
-        fun of(c: Int, like: Hsv? = null): Hsv {
-            val r = Rgb.red(c) / 255f
-            val g = Rgb.green(c) / 255f
-            val b = Rgb.blue(c) / 255f
-            val max = maxOf(r, g, b)
-            val range = max - minOf(r, g, b)
-            val hue = when {
-                range == 0f -> like?.hue ?: 0f
-                max == r -> (60 * ((g - b) / range) + 360) % 360
-                max == g -> 60 * ((b - r) / range) + 120
-                else -> 60 * ((r - g) / range) + 240
-            }
-            return Hsv(hue, if (max == 0f) like?.saturation ?: 0f else range / max, max)
-        }
-    }
-}
+/** A ready-made colour, "#RRGGBB", and what a screen reader calls it. */
+data class NamedColour(val name: String, val hex: String)
 
 /**
  * OKLab: like RGB, but equal steps look equal. [l] is lightness from 0 to 1, [a] and [b] are the
@@ -129,8 +100,6 @@ data class OkLab(val l: Double, val a: Double, val b: Double) {
                 0.0259040371 * x + 0.7827717662 * y - 0.8086757660 * z,
             )
         }
-
-        fun ofHue(l: Double, chroma: Double, hue: Double) = OkLab(l, chroma * cos(hue * PI / 180), chroma * sin(hue * PI / 180))
     }
 }
 

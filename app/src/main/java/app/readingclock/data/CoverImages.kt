@@ -14,14 +14,14 @@ import coil3.toBitmap
 /** Covers that are on the phone: ones picked from photos, and web covers the app has already shown. Never the network. */
 object CoverImages {
 
-    /** The cover scaled to fit [width] by [height] pixels, or null when it isn't here. */
-    suspend fun load(context: Context, url: String, width: Int, height: Int): Bitmap? {
+    /** The cover scaled to fit [width] by [height] pixels, or null when it isn't here. Without [enlarge], a smaller one keeps its size. */
+    suspend fun load(context: Context, url: String, width: Int, height: Int, enlarge: Boolean = true): Bitmap? {
         val request = ImageRequest.Builder(context)
             .data(url)
             .size(width, height)
             .scale(Scale.FIT)
-            .precision(Precision.EXACT)
-            .allowHardware(false) // the pixels are read, or sent to the launcher
+            .precision(if (enlarge) Precision.EXACT else Precision.INEXACT)
+            .allowHardware(false) // the pixels are read or drawn, or sent to the launcher
             .networkCachePolicy(CachePolicy.DISABLED)
             .memoryCachePolicy(CachePolicy.DISABLED)
             .build()

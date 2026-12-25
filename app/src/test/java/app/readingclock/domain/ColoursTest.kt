@@ -22,23 +22,6 @@ class ColoursTest {
         assertEquals(1.0, Rgb.contrast(Rgb.of(9, 9, 9), Rgb.of(9, 9, 9)), 0.001)
     }
 
-    /** What is typed must come back from the wheel unchanged. */
-    @Test fun hsvThereAndBack() = many.forEach { assertEquals(Rgb.hex(it), Rgb.hex(Hsv.of(it).toRgb())) }
-
-    @Test fun hsvMatchesKnownColours() {
-        assertEquals("#FF0000", Rgb.hex(Hsv(0f, 1f, 1f).toRgb()))
-        assertEquals("#FF0000", Rgb.hex(Hsv(360f, 1f, 1f).toRgb()))
-        assertEquals("#00FF00", Rgb.hex(Hsv(120f, 1f, 1f).toRgb()))
-        assertEquals("#0000FF", Rgb.hex(Hsv(240f, 1f, 1f).toRgb()))
-        assertEquals("#808080", Rgb.hex(Hsv(77f, 0f, 0.5f).toRgb()))
-    }
-
-    @Test fun greyAndBlackKeepTheMarkersPlace() {
-        val at = Hsv(200f, 0.7f, 0.9f)
-        assertEquals(200f, Hsv.of(Rgb.of(80, 80, 80), at).hue)
-        assertEquals(0.7f, Hsv.of(Rgb.of(0, 0, 0), at).saturation)
-    }
-
     @Test fun okLabThereAndBack() = many.forEach { assertEquals(Rgb.hex(it), Rgb.hex(OkLab.of(it).toRgb())) }
 
     @Test fun lighterKeepsTheHue() {

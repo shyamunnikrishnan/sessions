@@ -3,6 +3,7 @@ package app.readingclock.ui.sheets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,6 +29,9 @@ import app.readingclock.ui.BookCover
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.formatLongDay
+import app.readingclock.ui.share.ShareButton
+import app.readingclock.ui.share.SharePicture
+import app.readingclock.ui.share.ShareSheet
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 
@@ -40,6 +45,7 @@ fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)
     var picked by rememberSaveable { mutableStateOf(open) }
     val read = reads.firstOrNull { it.number == picked } ?: reads.last()
     val summary = read.summary
+    var sharing by remember { mutableStateOf<SharePicture?>(null) }
     AppSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -56,6 +62,7 @@ fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)
                         Text(book.author, style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (summary.finished) ShareButton({ sharing = SharePicture.of(book, read) }, Modifier.align(Alignment.Top).offset(x = 12.dp, y = (-12).dp))
             }
             if (reads.size > 1) {
                 ReadChooser(reads.map { it.number to it.label }, read.number, { picked = it }, Modifier.padding(top = 12.dp))
@@ -83,4 +90,5 @@ fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)
             SheetButtons(onDelete = onGoodreads, deleteLabel = "Update Goodreads", saveLabel = "Done", onSave = onDismiss)
         }
     }
+    sharing?.let { ShareSheet(it) { sharing = null } }
 }

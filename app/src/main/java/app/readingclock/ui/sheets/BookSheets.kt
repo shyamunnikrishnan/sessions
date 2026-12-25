@@ -52,9 +52,9 @@ import app.readingclock.domain.SpineColors
 import app.readingclock.domain.StartPage
 import app.readingclock.domain.TotalPages
 import app.readingclock.ui.BookCover
+import app.readingclock.ui.ColourChoices
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
-import app.readingclock.ui.Swatch
 import app.readingclock.ui.SwitchRow
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.formatLongDay
@@ -89,7 +89,7 @@ fun AddBookSheet(
     var status by remember { mutableStateOf<String?>(null) }
     var title by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
-    var pickedColor by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedColor by rememberSaveable { mutableStateOf<String?>(null) } // null: automatic
     var total by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableStateOf("") }
     // Null until picked, and Languages.CLEARED once taken back to "Not set".
@@ -208,7 +208,7 @@ fun AddBookSheet(
                 val language = pickedLanguage ?: Languages.ofTitle(title)
                 LanguageField(app, language?.ifEmpty { null }) { pickedLanguage = it ?: Languages.CLEARED }
                 val color = pickedColor ?: SpineColors.forBook(title, author)
-                SpineColorPicker(color, title) { pickedColor = it }
+                SpineColorPicker(color, picked = pickedColor != null, earlier = null) { pickedColor = it }
                 SheetButtons(onDelete = null, saveLabel = "Add book", saveEnabled = title.isNotBlank()) {
                     add(title, author, null, null, color, totalPagesOf(total), page.toIntOrNull(), language)
                 }
@@ -274,14 +274,14 @@ private fun PageFields(total: String, onTotal: (String) -> Unit, page: String, o
     }
 }
 
+/** [selected] is the book's colour, [picked] or automatic. [onPick] gets null for automatic, else the colour as it is stored. */
 @Composable
-private fun SpineColorPicker(selected: String, title: String, onPick: (String) -> Unit) {
-    Text("Spine colour", style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(top = 12.dp))
-    Row(Modifier.widthIn(max = 400.dp)) {
-        SpineColors.choices.forEach { hex -> Swatch(hex, hex.equals(selected, ignoreCase = true), Modifier.weight(1f)) { onPick(hex) } }
-        val other = selected.takeIf { SpineColors.choices.none { hex -> hex.equals(selected, ignoreCase = true) } }
-        AnyColourSwatch(other, selected, title, Modifier.weight(1f), onPick)
+private fun SpineColorPicker(selected: String, picked: Boolean, earlier: String?, onPick: (String?) -> Unit) {
+    Row(Modifier.padding(top = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Spine colour", style = Type.body, color = tokens.inkSecondary, modifier = Modifier.weight(1f))
+        if (picked) TextAction("Use automatic", { onPick(null) })
     }
+    ColourChoices(SpineColors.choices, SpineColors.moreChoices, selected, earlier) { onPick(SpineColors.picked(it)) }
 }
 
 /** Long-press actions for a Rolodex card. */
@@ -434,7 +434,7 @@ fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStar
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(book.title) }
     var author by rememberSaveable { mutableStateOf(book.author) }
-    var color by rememberSaveable { mutableStateOf(book.spineColor) }
+    var pickedColor by rememberSaveable { mutableStateOf(book.spineColor.takeIf { SpineColors.isPicked(book) }) } // null: automatic
     val storedLanguage = rememberSaveable { Languages.known(book).orEmpty() }
     var language by rememberSaveable { mutableStateOf(storedLanguage) }
     val storedTotal = rememberSaveable { TotalPages.known(book)?.toString() ?: "" }
@@ -471,7 +471,8 @@ fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStar
                 }
             }
             LanguageField(app, language.ifEmpty { null }) { language = it.orEmpty() }
-            SpineColorPicker(color, title) { color = it }
+            val color = pickedColor?.let(SpineColors::picked) ?: SpineColors.forBook(title, author)
+            SpineColorPicker(color, picked = pickedColor != null, earlier = book.spineColor) { pickedColor = it }
             SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = title.isNotBlank()) {
                 app.clockChange {
                     editBook(book.id) {

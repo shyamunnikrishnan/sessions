@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
+import app.readingclock.domain.QuietRecord
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -40,8 +41,10 @@ data class Settings(
     /** Show the time left in a book, and the message asking for its pages. */
     val timeLeftEnabled: Boolean = true,
     val accentSource: AccentSource = AccentSource.ORANGE,
-    /** The user's own accent as "#RRGGBB", before it is adjusted to read well. Kept while another source is chosen. */
+    /** The fixed accent as "#RRGGBB", before it is adjusted to read well. Null for orange. Kept while the accent follows the book. */
     val accentColor: String? = null,
+    /** Do Not Disturb while the clock runs. What the user asked for; it also needs access on this phone. */
+    val quietWhileReading: Boolean = false,
 ) {
     /** The goal to store for a new day: 0 when goals are off. */
     val effectiveGoalSeconds: Long get() = if (goalEnabled) goalSeconds else 0L
@@ -94,6 +97,8 @@ class AppPrefs(private val context: Context) {
         val fingerprint = stringPreferencesKey("auto_backup_fingerprint")
         val failure = stringPreferencesKey("auto_backup_failure")
         val failureClosed = booleanPreferencesKey("auto_backup_failure_closed")
+        val quietSession = longPreferencesKey("quiet_session")
+        val quietOn = booleanPreferencesKey("quiet_on")
     }
 
     private object Keys {
@@ -110,6 +115,7 @@ class AppPrefs(private val context: Context) {
         val timeLeftEnabled = booleanPreferencesKey("time_left_enabled")
         val accentSource = stringPreferencesKey("accent_source")
         val accentColor = stringPreferencesKey("accent_color")
+        val quietWhileReading = booleanPreferencesKey("quiet_while_reading")
         val pagesHintClosedDay = stringPreferencesKey("pages_hint_closed_day")
         val isbnsWithoutPages = stringSetPreferencesKey("isbns_without_pages")
         val isbnsWithoutLanguage = stringSetPreferencesKey("isbns_without_language")
@@ -138,6 +144,7 @@ class AppPrefs(private val context: Context) {
         it[Keys.accentSource] = source.name
         if (color == null) it.remove(Keys.accentColor) else it[Keys.accentColor] = color
     }
+    suspend fun setQuietWhileReading(value: Boolean) = edit { it[Keys.quietWhileReading] = value }
     suspend fun setPagesHintClosedDay(dayKey: String) = edit { it[Keys.pagesHintClosedDay] = dayKey }
 
     /** ISBNs Open Library has no page count for, and when a failed lookup may be tried again. Not settings, so not backed up. */
@@ -150,6 +157,23 @@ class AppPrefs(private val context: Context) {
         edit { it[Keys.isbnsWithoutLanguage] = it[Keys.isbnsWithoutLanguage].orEmpty() + isbn }
     suspend fun pageLookupRetryAt(): Long = context.dataStore.data.first()[Keys.pageLookupRetryAt] ?: 0
     suspend fun setPageLookupRetryAt(epochMs: Long) = edit { it[Keys.pageLookupRetryAt] = epochMs }
+
+    /** What was done about Do Not Disturb for a session on this phone. In no backup. */
+    suspend fun quietRecord(): QuietRecord? = phone.data.first().let { p ->
+        p[PhoneKeys.quietSession]?.let { QuietRecord(it, on = p[PhoneKeys.quietOn] ?: false) }
+    }
+
+    suspend fun setQuietRecord(record: QuietRecord?) {
+        phone.edit {
+            if (record == null) {
+                it.remove(PhoneKeys.quietSession)
+                it.remove(PhoneKeys.quietOn)
+            } else {
+                it[PhoneKeys.quietSession] = record.sessionId
+                it[PhoneKeys.quietOn] = record.on
+            }
+        }
+    }
 
     val autoBackup: Flow<AutoBackupState> by lazy {
         phone.data.map { p ->
@@ -177,7 +201,10 @@ class AppPrefs(private val context: Context) {
                 return@edit
             }
             if (it[PhoneKeys.copiesFolder] != folder) {
-                it.clear()
+                it.remove(PhoneKeys.copies)
+                it.remove(PhoneKeys.unfinished)
+                it.remove(PhoneKeys.savedAt)
+                it.remove(PhoneKeys.fingerprint)
                 it[PhoneKeys.copiesFolder] = folder
             }
             it[PhoneKeys.folder] = folder
@@ -246,5 +273,6 @@ class AppPrefs(private val context: Context) {
         timeLeftEnabled = this[Keys.timeLeftEnabled] ?: true,
         accentSource = AccentSource.entries.firstOrNull { it.name == this[Keys.accentSource] } ?: AccentSource.ORANGE,
         accentColor = this[Keys.accentColor],
+        quietWhileReading = this[Keys.quietWhileReading] ?: false,
     )
 }

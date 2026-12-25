@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.readingclock.ReadingClockApp
+import app.readingclock.domain.NamedColour
 import app.readingclock.domain.Rgb
 import app.readingclock.domain.SpineColors
 import app.readingclock.ui.theme.Type
@@ -263,20 +268,56 @@ fun SheetRow(label: String, modifier: Modifier = Modifier, content: @Composable 
     }
 }
 
-/** A small round swatch for picking a spine colour. */
+/**
+ * Ready-made colours, six in a row, with "More options" for [more]. [chosen] is the current colour
+ * and has the ring, unless none is in use: then [active] is false. [earlier] is the colour before
+ * any change here: one picked in 1.1, which had a colour wheel, is in neither list and gets a
+ * swatch of its own.
+ * [shown] turns a colour into what its swatch looks like.
+ */
 @Composable
-fun Swatch(hex: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ColourChoices(
+    main: List<NamedColour>,
+    more: List<NamedColour>,
+    chosen: String,
+    earlier: String?,
+    active: Boolean = true,
+    shown: (String) -> String = { it },
+    onPick: (String) -> Unit,
+) {
+    fun List<NamedColour>.has(hex: String) = any { it.hex.equals(hex, ignoreCase = true) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    // Kept after another colour is picked, so there is a way back to it.
+    var kept by rememberSaveable { mutableStateOf<String?>(null) }
+    val own = listOfNotNull(chosen, earlier).firstOrNull { !main.has(it) && !more.has(it) } ?: kept
+    val open = opened || (active && !main.has(chosen))
+    val colours = main + if (open) more + listOfNotNull(own?.let { NamedColour("Your own colour", it) }) else emptyList()
+
+    Column(Modifier.widthIn(max = 400.dp).selectableGroup()) {
+        colours.chunked(PER_ROW).forEach { row ->
+            Row {
+                row.forEach { (name, hex) ->
+                    Swatch(name, shown(hex), active && hex.equals(chosen, ignoreCase = true), Modifier.weight(1f)) {
+                        opened = open
+                        kept = own
+                        onPick(hex)
+                    }
+                }
+                repeat(PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+    if (!open) TextAction("More options", { opened = true })
+}
+
+private const val PER_ROW = 6
+
+/** A small round swatch for picking a colour. */
+@Composable
+private fun Swatch(name: String, hex: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     // The ring round the chosen one is the ink colour. A swatch much like it gets a gap, or the ring wouldn't show.
     val ink = tokens.inkPrimary
     val gap = selected && Rgb.parse(hex)?.let { Rgb.contrast(it, ink.toArgb()) < 1.5 } == true
-    SwatchFrame(SpineColors.name(hex), selected, modifier, onClick) {
-        Box(Modifier.fillMaxSize().padding(if (gap) 5.dp else 0.dp).spineFill(hex, CircleShape))
-    }
-}
-
-/** The tap target and, when [selected], the ring of a swatch. */
-@Composable
-fun SwatchFrame(name: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         modifier
             .height(48.dp)
@@ -285,8 +326,8 @@ fun SwatchFrame(name: String, selected: Boolean, modifier: Modifier, onClick: ()
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(32.dp)) {
-            content()
-            if (selected) Box(Modifier.fillMaxSize().border(2.dp, tokens.inkPrimary, CircleShape))
+            Box(Modifier.fillMaxSize().padding(if (gap) 5.dp else 0.dp).spineFill(hex, CircleShape))
+            if (selected) Box(Modifier.fillMaxSize().border(2.dp, ink, CircleShape))
         }
     }
 }

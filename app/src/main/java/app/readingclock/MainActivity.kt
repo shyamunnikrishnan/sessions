@@ -1,6 +1,7 @@
 package app.readingclock
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -72,6 +73,9 @@ class MainActivity : ComponentActivity() {
     private var rolodexPending by mutableStateOf(false)
     private var tabRequest by mutableIntStateOf(0)
 
+    /** Set when the phone's Do Not Disturb settings ask for this app's; cleared once shown. */
+    private var settingsPending by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -90,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             ReadingClockTheme(dark) {
-                AppScaffold(app, rolodexPending, { rolodexPending = false }, tabRequest)
+                AppScaffold(app, rolodexPending, { rolodexPending = false }, tabRequest, settingsPending, { settingsPending = false })
             }
         }
     }
@@ -102,6 +106,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // Android 17 leaves the action out and sends only the id of the rule.
+        if (intent?.action == NotificationManager.ACTION_AUTOMATIC_ZEN_RULE || intent?.hasExtra(NotificationManager.EXTRA_AUTOMATIC_RULE_ID) == true) {
+            settingsPending = true
+            return
+        }
         tabRequest++ // any launch from the widget or notification lands on Today
         if (intent?.getStringExtra(EXTRA_OPEN) == OPEN_ROLODEX) rolodexPending = true
     }
@@ -135,7 +144,7 @@ private enum class Tab(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodexHandled: () -> Unit, tabRequest: Int) {
+private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodexHandled: () -> Unit, tabRequest: Int, settingsPending: Boolean, onSettingsHandled: () -> Unit) {
     val t = tokens
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     var settingsAtData by rememberSaveable { mutableStateOf(false) }
@@ -161,6 +170,13 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
     }
 
     LaunchedEffect(tabRequest) { if (tabRequest > 1) tab = Tab.TODAY }
+    LaunchedEffect(settingsPending) {
+        if (settingsPending) {
+            settingsAtData = false
+            tab = Tab.SETTINGS
+            onSettingsHandled()
+        }
+    }
     BackHandler(enabled = tab != Tab.TODAY) { tab = Tab.TODAY }
 
     Scaffold(

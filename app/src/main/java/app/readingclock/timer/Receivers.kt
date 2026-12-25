@@ -43,6 +43,17 @@ class TimerActionReceiver : BroadcastReceiver() {
 }
 
 /**
+ * Do Not Disturb went on or off, or the app's rule was changed in the phone's settings. The system
+ * sends this only to apps with Do Not Disturb access. It shows when the user ends it while reading.
+ */
+class QuietReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as ReadingClockApp
+        runAsync { app.quiet.sync() }
+    }
+}
+
+/**
  * After a reboot, an app update or a clock change, rebuilds the widget, notification and alarms
  * from the database (docs/battery_optimization_guide.md section 3). Cheap when nothing is running.
  */

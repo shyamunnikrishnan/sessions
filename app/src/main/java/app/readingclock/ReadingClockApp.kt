@@ -3,6 +3,7 @@ package app.readingclock
 import android.app.Application
 import app.readingclock.data.AppDatabase
 import app.readingclock.data.AppPrefs
+import app.readingclock.timer.QuietWhileReading
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.timer.TimerAlarms
 import app.readingclock.timer.TimerEffects
@@ -28,12 +29,15 @@ class ReadingClockApp : Application() {
     @Volatile
     var widgetRefresher: WidgetRefresher = WidgetRefresher.None
 
+    val quiet by lazy { QuietWhileReading(this, timerRepository, prefs, ReadingNotification(this)) }
+
     val timerEffects: TimerEffects by lazy {
         TimerEffects(
             context = this,
             repository = timerRepository,
             notification = ReadingNotification(this),
             alarms = TimerAlarms(this),
+            quiet = quiet,
             accent = { accents.current() },
             widget = { widgetRefresher },
         )
@@ -43,5 +47,7 @@ class ReadingClockApp : Application() {
         super.onCreate()
         ReadingNotification(this).ensureChannel()
         widgetRefresher = app.readingclock.widget.HomeWidgetsRefresher
+        // In case the app was stopped between a change to the clock and Do Not Disturb.
+        appScope.launch { quiet.sync() }
     }
 }

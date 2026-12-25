@@ -16,6 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +40,9 @@ import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.formatShortDay
+import app.readingclock.ui.share.ShareButton
+import app.readingclock.ui.share.SharePicture
+import app.readingclock.ui.share.ShareSheet
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import app.readingclock.ui.monthYear
@@ -53,9 +60,10 @@ internal fun ReportView(
     modifier: Modifier = Modifier,
 ) {
     val t = tokens
+    var sharing by remember { mutableStateOf<SharePicture?>(null) }
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onBack)
                         .semantics { contentDescription = "Back" },
@@ -65,8 +73,9 @@ internal fun ReportView(
                 }
                 Text(
                     report.month.format(monthYear),
-                    style = Type.title, color = t.inkPrimary, modifier = Modifier.semantics { heading() },
+                    style = Type.title, color = t.inkPrimary, modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                ShareButton({ sharing = SharePicture.of(report) })
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics(mergeDescendants = true) {}) {
                 Text(Durations.short(report.seconds), style = Type.dial, color = t.inkPrimary, modifier = Modifier.padding(top = 8.dp))
@@ -107,6 +116,7 @@ internal fun ReportView(
             }
         }
     }
+    sharing?.let { ShareSheet(it) { sharing = null } }
 }
 
 @Composable

@@ -27,6 +27,7 @@ class BackupTest {
             ongoingNotification = false, goalEnabled = false, countUp = true, pagePrompt = true,
             timeLeftAfterMinutes = 95, timeLeftEnabled = false,
             accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
+            quietWhileReading = true,
         ),
         books = listOf(
             Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de"),
@@ -78,6 +79,11 @@ class BackupTest {
         val s = BackupFormat.decode(json.toString()).settings
         assertEquals(AccentSource.ORANGE, s.accentSource)
         assertNull(s.accentColor)
+    }
+
+    @Test fun backupsFromBeforeQuietWhileReadingLeaveItOff() {
+        val s = BackupFormat.decode(edited { getJSONObject("settings").remove("quiet_while_reading") }).settings
+        assertEquals(data.settings.copy(quietWhileReading = false), s)
     }
 
     /** A source or colour this version doesn't know is no reason to refuse someone's history. */

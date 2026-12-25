@@ -23,7 +23,12 @@ import app.readingclock.domain.TimerSnapshot
  */
 class ReadingNotification(private val context: Context) {
 
-    fun ensureChannel() {
+    /**
+     * [passesDnd] lets the reading timer through Do Not Disturb, for users who hide notifications
+     * then; it is silent anyway. Android accepts it only with Do Not Disturb access. Null keeps it as it is.
+     */
+    fun ensureChannel(passesDnd: Boolean? = null) {
+        val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.channel_reading),
@@ -31,8 +36,9 @@ class ReadingNotification(private val context: Context) {
         ).apply {
             description = context.getString(R.string.channel_reading_description)
             setShowBadge(false)
+            setBypassDnd(passesDnd ?: (manager.getNotificationChannel(CHANNEL_ID)?.canBypassDnd() ?: false))
         }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        manager.createNotificationChannel(channel)
     }
 
     /** Posts or updates the notification while running; removes it when paused or switched off. */

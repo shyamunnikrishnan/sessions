@@ -1,6 +1,7 @@
 package app.readingclock.ui.settings
 
 import android.app.AlarmManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,17 +56,17 @@ import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
 import app.readingclock.domain.Durations
 import app.readingclock.domain.GoodreadsImport
+import app.readingclock.domain.QuietStatus
 import app.readingclock.domain.Rgb
 import app.readingclock.timer.ReadingNotification
+import app.readingclock.ui.ColourChoices
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.SwitchRow
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.formatHour
 import app.readingclock.ui.formatTime
-import app.readingclock.ui.sheets.AccentPreview
 import app.readingclock.ui.sheets.AppSheet
-import app.readingclock.ui.sheets.ColourSheet
 import app.readingclock.ui.sheets.PageField
 import app.readingclock.ui.sheets.SheetButtons
 import app.readingclock.ui.sheets.SheetTitle
@@ -105,11 +107,15 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
     val goalSeconds = st.goalSeconds
     var dragging by remember { mutableStateOf<Float?>(null) }
     var exactAllowed by remember { mutableStateOf(false) }
+    // Counts the moments when Do Not Disturb access or the app's rule may have changed.
+    var quietChecks by remember { mutableIntStateOf(0) }
+    val quiet = remember(st.quietWhileReading, quietChecks) { app.quiet.status(st.quietWhileReading) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             exactAllowed = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
-            app.timerEffects.refresh() // the goal alarm may switch between exact and inexact
+            quietChecks++
+            app.timerEffects.refresh() // the goal alarm may switch between exact and inexact; Do Not Disturb access may be new
         }
     }
 
@@ -132,6 +138,26 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
         st.timeLeftAfterMinutes,
         onSave = { app.appScope.launch { app.prefs.setTimeLeftAfterMinutes(it); app.timerEffects.refresh() } },
         onDismiss = { editingTimeLeft = false },
+    )
+
+    fun setQuiet(on: Boolean) {
+        app.appScope.launch {
+            app.prefs.setQuietWhileReading(on)
+            if (on) app.quiet.switchedOn() else app.quiet.sync()
+            app.timerEffects.refresh()
+            quietChecks++
+        }
+    }
+
+    var askingQuiet by rememberSaveable { mutableStateOf(false) }
+    if (askingQuiet) QuietAccessSheet(
+        onOpen = {
+            askingQuiet = false
+            setQuiet(true) // takes effect once access is given
+            if (!openDndAccess(context)) showMessage("Couldn't open the phone's settings")
+        },
+        onCancel = { askingQuiet = false; setQuiet(false) },
+        onDismiss = { askingQuiet = false },
     )
 
     val backup = app.portability.backup
@@ -284,6 +310,15 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                 caption = "Live timer with Pause and +${ReadingNotification.formatStep(st.stepSeconds)} while you read",
                 checked = st.ongoingNotification,
             ) { on -> scope.launch { app.prefs.setOngoingNotification(on); app.timerEffects.refresh() } }
+            SwitchRow(
+                title = "Quiet while reading",
+                caption = when (quiet) {
+                    QuietStatus.OFF, QuietStatus.WORKING -> "Do Not Disturb goes on when the clock starts and off when it stops"
+                    QuietStatus.NEEDS_ACCESS -> "Not working · Sessions needs Do Not Disturb access"
+                    QuietStatus.RULE_DISABLED -> "Not working · Sessions is off in the phone's Do Not Disturb settings"
+                },
+                checked = quiet == QuietStatus.WORKING,
+            ) { on -> if (on && !app.quiet.hasAccess()) askingQuiet = true else setQuiet(on) }
             // Only the turn from time left to overtime needs one.
             if (st.goalEnabled && !st.countUp) LinkRow(
                 title = "Exact alarms",
@@ -354,35 +389,66 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
     }
 }
 
-/** Orange, the current book's cover, or a colour from the wheel. */
+/** Why the phone's settings are about to open. "Not now" also forgets a switch that came with a backup. */
+@Composable
+private fun QuietAccessSheet(onOpen: () -> Unit, onCancel: () -> Unit, onDismiss: () -> Unit) {
+    AppSheet(onDismiss) {
+        SheetTitle("Allow Do Not Disturb access")
+        Text(
+            "Android lets Sessions turn on Do Not Disturb while you read only after you allow it in the phone's settings.",
+            style = Type.body, color = tokens.inkSecondary,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextAction("Not now", onCancel)
+            Spacer(Modifier.weight(1f))
+            Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Open settings", style = Type.bodyMedium)
+            }
+        }
+    }
+}
+
+/** The app's own page for this access where the phone has one, else the list of all apps. */
+private fun openDndAccess(context: Context): Boolean {
+    val pages = listOf(
+        Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", Uri.parse("package:${context.packageName}")),
+        Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+    )
+    return pages.any { runCatching { context.startActivity(it) }.isSuccess }
+}
+
+/** One colour for the whole app, or one that follows the current book. */
 @Composable
 private fun AccentChoice(st: Settings, onChange: (AccentSource, String?) -> Unit) {
-    var picking by rememberSaveable { mutableStateOf(false) }
-    if (picking) ColourSheet(
-        "Accent colour", st.accentColor ?: Rgb.hex(Accent.ORANGE.dark),
-        onSave = { onChange(AccentSource.OWN, it) }, onDismiss = { picking = false },
-    ) { AccentPreview(it) }
+    val ground = tokens.ground
+    val orange = Rgb.hex(Accent.ORANGE.dark)
+    val followsBook = st.accentSource == AccentSource.COVER
+    val color = st.accentColor?.takeIf { st.accentSource != AccentSource.ORANGE } ?: orange
+    fun pick(hex: String) = if (hex == orange) onChange(AccentSource.ORANGE, null) else onChange(AccentSource.OWN, hex)
 
     Text("Accent colour", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
     Column(Modifier.selectableGroup()) {
         @Composable
-        fun choice(source: AccentSource, title: String, caption: String?, onClick: () -> Unit) {
-            val on = st.accentSource == source
+        fun choice(on: Boolean, title: String, caption: String, onClick: () -> Unit) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = on, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(title, style = Type.body, color = tokens.inkPrimary)
-                    if (caption != null) Text(caption, style = Type.caption, color = tokens.inkSecondary)
+                    Text(caption, style = Type.caption, color = tokens.inkSecondary)
                 }
                 RadioButton(selected = on, onClick = null)
             }
         }
-        choice(AccentSource.ORANGE, "Orange", null) { onChange(AccentSource.ORANGE, st.accentColor) }
-        choice(AccentSource.COVER, "From the cover", "Changes with the book you're reading") { onChange(AccentSource.COVER, st.accentColor) }
-        choice(AccentSource.OWN, "Own colour", st.accentColor ?: "Any colour you like") { picking = true }
+        choice(followsBook, "From the book", "The spine colour you pick for it, or else its cover") { onChange(AccentSource.COVER, st.accentColor) }
+        choice(!followsBook, "One colour", "The same for every book") { if (followsBook) pick(color) }
     }
+    ColourChoices(
+        Accent.choices, Accent.moreChoices, color, earlier = st.accentColor, active = !followsBook,
+        shown = { hex -> Rgb.hex((if (hex == orange) Accent.ORANGE else Accent.of(Rgb.parse(hex)!!)).on(ground)) },
+        onPick = ::pick,
+    )
 }
 
 private fun describe(c: Backup.Counts) = "${plural(c.books, "book")} and ${plural(c.sessions, "session")}"

@@ -1,5 +1,6 @@
 package app.readingclock.domain
 
+import app.readingclock.data.Book
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,47 @@ class AccentTest {
         assertEquals(navy.hue, OkLab.of(Accent.of(extremes.getValue("navy")).dark).hue, 4.0)
         val yellow = OkLab.of(extremes.getValue("yellow"))
         assertEquals(yellow.hue, OkLab.of(Accent.of(extremes.getValue("yellow")).light).hue, 4.0)
+    }
+
+    private val all = Accent.choices + Accent.moreChoices
+
+    @Test fun theChoicesReadWellAndDiffer() {
+        assertEquals(all.size, all.map { it.name }.toSet().size)
+        Ground.entries.forEach { on ->
+            val seen = all.drop(1).map { it.name to Accent.of(Rgb.parse(it.hex)!!).on(on) } + ("Orange" to Accent.ORANGE.on(on))
+            seen.dropLast(1).forEach { (name, c) -> assertReadable(name, c, on) }
+            seen.forEach { (a, x) -> seen.forEach { (b, y) -> if (a != b) assertTrue("$a and $b, $on", OkLab.of(x).distance(OkLab.of(y)) > 0.035) } }
+        }
+    }
+
+    /** What is picked in dark mode is what the app takes. */
+    @Test fun theChoicesAreNotAdjustedInDarkMode() = all.forEach { assertEquals(it.name, it.hex, Rgb.hex(Accent.of(Rgb.parse(it.hex)!!).dark)) }
+
+    private val automatic = SpineColors.forBook("Emma", "Jane Austen")
+    private fun book(spine: String = automatic, cover: String? = "file:cover") =
+        Book(1, "Emma", "Jane Austen", coverUrl = cover, spineColor = spine, createdEpochMs = 0)
+    private val coverColour = 0xFF2B6CB0.toInt()
+    private fun follow(book: Book?, cover: Int? = coverColour) = Accent.choose(AccentSource.COVER, "#123456", book) { cover }
+    private fun of(hex: String) = Accent.of(Rgb.parse(hex)!!)
+
+    @Test fun aPickedSpineComesBeforeTheCover() {
+        assertEquals(of("#266663"), follow(book(SpineColors.picked("#266663"))))
+        assertEquals("picked with the wheel in 1.1", of("#13579B"), follow(book("#13579B")))
+        assertEquals("the automatic colour, but picked", of(automatic), follow(book(SpineColors.picked(automatic))))
+    }
+
+    @Test fun anAutomaticSpineComesAfterTheCover() {
+        assertEquals(Accent.of(coverColour), follow(book()))
+        assertEquals("no lively colour, or not on the phone", of(automatic), follow(book(), cover = null))
+        assertEquals(of(automatic), follow(book(cover = null)))
+    }
+
+    @Test fun withoutABookItIsOrange() = assertEquals(Accent.ORANGE, follow(null))
+
+    @Test fun aFixedColourIgnoresTheBook() {
+        val picked = book(SpineColors.picked("#266663"))
+        assertEquals(Accent.ORANGE, Accent.choose(AccentSource.ORANGE, "#123456", picked) { coverColour })
+        assertEquals(of("#123456"), Accent.choose(AccentSource.OWN, "#123456", picked) { coverColour })
+        assertEquals(Accent.ORANGE, Accent.choose(AccentSource.OWN, null, picked) { coverColour })
     }
 }

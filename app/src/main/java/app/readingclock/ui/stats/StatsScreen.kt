@@ -70,6 +70,9 @@ import app.readingclock.ui.history.rememberHistoryData
 import app.readingclock.ui.history.rememberWorkedOut
 import app.readingclock.ui.monthYear
 import app.readingclock.ui.sheets.SummarySheet
+import app.readingclock.ui.share.ShareButton
+import app.readingclock.ui.share.SharePicture
+import app.readingclock.ui.share.ShareSheet
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.time.DayOfWeek
@@ -98,6 +101,7 @@ fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: M
     // A month's report, opened from its year, takes the place of the year.
     var openMonth by rememberSaveable { mutableStateOf<String?>(null) }
     var openFinish by remember { mutableStateOf<BookFinish?>(null) }
+    var sharing by remember { mutableStateOf<SharePicture?>(null) }
 
     val data = rememberHistoryData(app) ?: return
     val today = LocalDate.parse(data.todayKey)
@@ -126,8 +130,9 @@ fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: M
     var allAuthors by rememberSaveable(year) { mutableStateOf(false) }
     LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "title", contentType = "title") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Stats", style = Type.title, color = t.inkPrimary)
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Stats", style = Type.title, color = t.inkPrimary, modifier = Modifier.weight(1f))
+                if (stats?.isEmpty == false) ShareButton({ sharing = SharePicture.of(stats) })
             }
             Segmented(
                 listOf(false to "Year", true to "All time"), allTime,
@@ -157,6 +162,7 @@ fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: M
         val reads = remember(data, finish) { data.summaries(finish.book.id) }
         if (reads.isNotEmpty()) SummarySheet(finish.book, reads, onGoodreads = null, open = finish.number, onDismiss = { openFinish = null })
     }
+    sharing?.let { ShareSheet(it) { sharing = null } }
 }
 
 private fun LazyListScope.statsItems(

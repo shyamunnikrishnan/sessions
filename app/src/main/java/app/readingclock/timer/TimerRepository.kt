@@ -69,6 +69,9 @@ class TimerRepository(
         )
     }
 
+    /** The session being read now, or null when the clock is stopped. */
+    suspend fun runningSessionId(): Long? = db.sessions().active()?.id
+
     suspend fun start() = mutex.withLock {
         if (db.sessions().active() != null) return@withLock
         val settings = prefs.current()
@@ -242,22 +245,21 @@ class TimerRepository(
      * on it. Becomes the active book when there is none, like a book just added.
      *
      * If the clock still runs on that book, the session is split here: up to now it belongs to the
-     * read that was finished, from now on to the new one. The day's total doesn't change.
+     * read that was finished, from now on to the new one. The day's total doesn't change. The running
+     * session keeps its id, because the clock never stopped.
      */
     suspend fun readAgain(bookId: Long, page: Int? = null) = mutex.withLock {
         val started = db.withTransaction {
             val book = db.books().get(bookId)?.takeIf { it.status == BookStatus.FINISHED } ?: return@withTransaction false
             val running = db.sessions().active()?.takeIf { it.bookId == bookId }
             val split = running?.let { now().coerceAtLeast(it.startEpochMs) }
-            if (running != null) db.sessions().update(running.copy(endEpochMs = split))
+            if (running != null) db.sessions().insert(running.copy(id = 0, endEpochMs = split))
             val past = db.reads().insert(Reads.past(book))
             db.reads().moveSessions(bookId, from = null, to = past)
             db.reads().moveAdjustments(bookId, from = null, to = past)
             db.books().update(Reads.startedAgain(book, page, now()))
             // Still the same reading day, so the clock on the dial carries on.
-            if (running != null && split != null) {
-                db.sessions().insert(Session(dayKey = running.dayKey, bookId = bookId, startEpochMs = split))
-            }
+            if (running != null && split != null) db.sessions().update(running.copy(startEpochMs = split, readId = null))
             true
         }
         if (started) activateIfNone(bookId)

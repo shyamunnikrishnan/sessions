@@ -21,7 +21,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 <p align="center">
   <img src="docs/images/widgets.png" width="24%" alt="The widgets on a home screen">
   <img src="docs/images/today.png" width="24%" alt="Today: the clock and the books being read">
-  <img src="docs/images/summary.png" width="24%" alt="The summary of a finished book">
+  <img src="docs/images/share.png" width="24%" alt="Sharing a year as a picture">
   <img src="docs/images/stats.png" width="24%" alt="Stats for a year">
 </p>
 
@@ -30,6 +30,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 **The clock**
 - Start, pause and adjust it from the app, a widget or the notification. They always agree.
 - Count down to a daily goal, or simply count up. Goals are optional.
+- Turn on Do Not Disturb while you read, if you like. It goes off again when you stop.
 - Your day can end later than midnight, so late-night reading counts for the right day.
 
 **Four widgets**
@@ -47,12 +48,13 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 - A summary when you finish a book: time, days, sessions and pages an hour.
 - Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.
 - A short report for each month.
+- Share a finished book, a month or a year as a picture, made on your phone.
 
 **Your data stays yours**
 - Save everything to one file, or let the app save a weekly copy to a folder you choose.
 - Export your days and sessions as CSV.
 
-It follows your light or dark theme, works with large text, and takes its accent colour from your current book's cover or from a colour you pick.
+It follows your light or dark theme, works with large text, and has one accent colour: orange, another you pick, or one that follows the book you're reading.
 
 ## Download
 

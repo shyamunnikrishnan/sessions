@@ -208,6 +208,7 @@ class Backup(
         prefs.setTimeLeftAfterMinutes(s.timeLeftAfterMinutes)
         prefs.setTimeLeftEnabled(s.timeLeftEnabled)
         prefs.setAccent(s.accentSource, s.accentColor)
+        prefs.setQuietWhileReading(s.quietWhileReading)
         prefs.setActiveBookId(s.activeBookId)
     }
 }

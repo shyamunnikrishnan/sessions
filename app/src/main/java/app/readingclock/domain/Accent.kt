@@ -1,7 +1,17 @@
 package app.readingclock.domain
 
-/** Where the accent colour comes from (Settings > Appearance). */
-enum class AccentSource { ORANGE, COVER, OWN }
+import app.readingclock.data.Book
+
+/** Where the accent colour comes from (Settings > Appearance). The names are stored, also in backups. */
+enum class AccentSource {
+    ORANGE,
+
+    /** From the current book: the spine colour picked for it, or else its cover. */
+    COVER,
+
+    /** Another colour, the same for every book. */
+    OWN,
+}
 
 /**
  * The accent colour, as shown in dark and in light mode. The app takes the one for its theme; the
@@ -14,6 +24,45 @@ data class Accent(val dark: Int, val light: Int) {
     companion object {
         /** The app's own accent, which is never adjusted. Also in res/values/colors.xml, for the widget previews. */
         val ORANGE = Accent(dark = 0xFFEC7854.toInt(), light = 0xFFBD4B26.toInt())
+
+        /** What the user can pick from, as they look in dark mode; [of] makes them darker for light mode. */
+        val choices = listOf(
+            NamedColour("Orange", Rgb.hex(ORANGE.dark)),
+            NamedColour("Gold", "#DEAF56"),
+            NamedColour("Green", "#8DB983"),
+            NamedColour("Teal", "#67B8B3"),
+            NamedColour("Blue", "#73ABDA"),
+            NamedColour("Rose", "#E28A9E"),
+        )
+
+        /** Behind "More options". */
+        val moreChoices = listOf(
+            NamedColour("Red", "#DE6771"),
+            NamedColour("Sand", "#D1BA9B"),
+            NamedColour("Olive", "#ACB165"),
+            NamedColour("Sky blue", "#8AC9DD"),
+            NamedColour("Lavender", "#AFA0DE"),
+            NamedColour("Orchid", "#CC8BC5"),
+        )
+
+        /**
+         * The accent for these settings and the current [book]. [own] is the user's fixed colour and
+         * [coverColour] the lively colour of a cover, if there is one.
+         *
+         * Following the book, a spine colour the user picked comes before the cover, and an
+         * automatic one after it.
+         */
+        inline fun choose(source: AccentSource, own: String?, book: Book?, coverColour: (String) -> Int?): Accent {
+            val color = when (source) {
+                AccentSource.ORANGE -> null
+                AccentSource.OWN -> Rgb.parse(own)
+                AccentSource.COVER -> book?.let {
+                    val spine = Rgb.parse(it.spineColor)
+                    if (spine != null && SpineColors.isPicked(it)) spine else it.coverUrl?.let(coverColour) ?: spine
+                }
+            }
+            return if (color == null) ORANGE else of(color)
+        }
 
         private const val TEXT = 4.5
         private const val SHAPE = 3.0

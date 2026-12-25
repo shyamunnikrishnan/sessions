@@ -1,32 +1,46 @@
 package app.readingclock.domain
 
+import app.readingclock.data.Book
+
 /** The six muted spine colours, and what any other colour needs to be used as one. */
 object SpineColors {
-    val palette = listOf("#A94F35", "#3E5B6B", "#6A5844", "#4B634E", "#7B4B52", "#8A653A")
+    /** The first colours to pick from, and the only ones [forBook] gives. The order decides which book gets which. */
+    val choices = listOf(
+        NamedColour("Terracotta", "#A94F35"),
+        NamedColour("Slate blue", "#3E5B6B"),
+        NamedColour("Brown", "#6A5844"),
+        NamedColour("Green", "#4B634E"),
+        NamedColour("Plum", "#7B4B52"),
+        NamedColour("Ochre", "#8A653A"),
+    )
 
-    /** A warm off-white. Only ever picked by the user: [forBook] never gives it. */
-    const val WHITE = "#F5EFE8"
+    /** Behind "More options". */
+    val moreChoices = listOf(
+        NamedColour("White", "#F5EFE8"),
+        NamedColour("Red", "#8C3432"),
+        NamedColour("Teal", "#266663"),
+        NamedColour("Navy", "#2D4268"),
+        NamedColour("Purple", "#5F4671"),
+        NamedColour("Charcoal", "#393430"),
+    )
 
-    /** What the user can pick from. */
-    val choices = palette + WHITE
+    /**
+     * How a colour the user picked is stored: with small letters. Automatic colours have capitals, so
+     * a pick can be told from an automatic colour even when both are the same.
+     */
+    fun picked(hex: String): String = hex.lowercase()
 
-    /** What a screen reader calls a colour. */
-    fun name(hex: String): String = when (hex.uppercase()) {
-        "#A94F35" -> "Terracotta"
-        "#3E5B6B" -> "Slate blue"
-        "#6A5844" -> "Brown"
-        "#4B634E" -> "Green"
-        "#7B4B52" -> "Plum"
-        "#8A653A" -> "Ochre"
-        WHITE -> "White"
-        else -> hex
-    }
+    /**
+     * Whether the user picked the book's colour. Picks from before version 1.2 have capitals too, and
+     * show by being another colour than the automatic one.
+     */
+    fun isPicked(book: Book): Boolean = book.spineColor != forBook(book.title, book.author)
 
     /** Whether a shape in this colour would all but vanish on the surface and needs an outline. */
     fun needsOutline(color: Int, on: Ground): Boolean = Rgb.contrast(color, on.surface) < 1.5
 
-    /** [color] as the thin marker on the widgets, where there is no room for an outline. */
-    fun marker(color: Int, on: Ground): Int = on.adjust(color) { Rgb.contrast(it, on.surface) >= 2 }
+    /** An outline for a shape in [color] that shows on the surface: the colour itself wherever that does. */
+    fun outline(color: Int, on: Ground): Int = on.adjust(color) { Rgb.contrast(it, on.surface) >= 2 }
 
     /** For a title on a cover in this colour: the usual off-white or dark ink, or pure white or black on a colour in between. */
     fun textOn(color: Int): Int {
@@ -45,7 +59,7 @@ object SpineColors {
             hash = hash xor ch.code
             hash *= 0x01000193
         }
-        return palette[Math.floorMod(hash, palette.size)]
+        return choices[Math.floorMod(hash, choices.size)].hex
     }
 }
 

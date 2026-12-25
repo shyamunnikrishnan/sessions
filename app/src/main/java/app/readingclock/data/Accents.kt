@@ -62,13 +62,8 @@ class Accents(
     }
 
     private suspend fun resolve(settings: Settings): Accent {
-        val accent = when (settings.accentSource) {
-            AccentSource.ORANGE -> null
-            AccentSource.OWN -> Rgb.parse(settings.accentColor)
-            AccentSource.COVER -> settings.activeBookId?.let { db.books().get(it) }?.let { book ->
-                book.coverUrl?.let { coverColour(it) } ?: Rgb.parse(book.spineColor)
-            }
-        }?.let(Accent::of) ?: Accent.ORANGE
+        val book = if (settings.accentSource == AccentSource.COVER) settings.activeBookId?.let { db.books().get(it) } else null
+        val accent = Accent.choose(settings.accentSource, settings.accentColor, book) { coverColour(it) }
         if (accent != last) store.edit().putInt(LAST_DARK, accent.dark).putInt(LAST_LIGHT, accent.light).apply()
         return accent
     }

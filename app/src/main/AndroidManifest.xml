@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Optional: lets the goal-met flip land on time. Granted by the user in Settings. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Optional: "Quiet while reading". Granted by the user in Settings. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <application
         android:name=".ReadingClockApp"
@@ -23,9 +25,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- From the app's Do Not Disturb rule in the phone's settings; opens Settings here. -->
+            <intent-filter>
+                <action android:name="android.app.action.AUTOMATIC_ZEN_RULE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
-        <!-- Shares the CSV exports with other apps through the share sheet. -->
+        <!-- Shares the CSV exports and pictures with other apps through the share sheet. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -40,6 +47,17 @@
         <receiver
             android:name=".timer.TimerActionReceiver"
             android:exported="false" />
+
+        <!-- Do Not Disturb changed; only for "Quiet while reading". Sent by the system. -->
+        <receiver
+            android:name=".timer.QuietReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.INTERRUPTION_FILTER_CHANGED" />
+                <action android:name="android.app.action.AUTOMATIC_ZEN_RULE_STATUS_CHANGED" />
+                <action android:name="android.app.action.NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Restores an active session after a reboot, an app update or a clock change. -->
         <receiver

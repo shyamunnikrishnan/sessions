@@ -85,7 +85,8 @@ object BackupFormat {
                 .put("time_left_after_minutes", data.settings.timeLeftAfterMinutes)
                 .put("time_left_enabled", data.settings.timeLeftEnabled)
                 .put("accent", data.settings.accentSource.name)
-                .putNullable("accent_color", data.settings.accentColor),
+                .putNullable("accent_color", data.settings.accentColor)
+                .put("quiet_while_reading", data.settings.quietWhileReading),
         )
         .put(
             "books",
@@ -249,6 +250,8 @@ object BackupFormat {
             // Not in backups made before 1.1.
             accentSource = s.textOrNull("accent").let { name -> AccentSource.entries.firstOrNull { it.name == name } } ?: AccentSource.ORANGE,
             accentColor = Rgb.parse(s.textOrNull("accent_color"))?.let(Rgb::hex),
+            // Not in backups made before 1.2.
+            quietWhileReading = !s.isNull("quiet_while_reading") && s.getBoolean("quiet_while_reading"),
         )
         check(settings.goalSeconds >= 0 && settings.resetHour in 0..23 && settings.stepSeconds > 0)
         check(settings.activeBookId == null || settings.activeBookId in bookIds)

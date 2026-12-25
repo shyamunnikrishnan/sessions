@@ -2,4 +2,8 @@
     <string name="app_name">Sessions</string>
     <string name="channel_reading">Reading timer</string>
     <string name="channel_reading_description">Shows the live timer while you read.</string>
+    <!-- Shown by Android with the app's Do Not Disturb rule ("mode"). -->
+    <string name="quiet_trigger">While the clock runs</string>
+    <string name="quiet_on">Reading</string>
+    <string name="quiet_off">Not reading</string>
 </resources>

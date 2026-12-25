@@ -4,6 +4,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -26,6 +27,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.unit.ColorProvider
 import app.readingclock.R
 import app.readingclock.domain.Ground
 import app.readingclock.domain.Rgb
@@ -103,19 +105,21 @@ private fun BookRow(data: WidgetData, d: LargeDimens) {
 /** The cover over the book's spine colour, as in the app's list; the colour alone when there is no picture on the phone. */
 @Composable
 private fun Cover(data: WidgetData, d: LargeDimens) {
-    val hex = data.snapshot.activeBookSpineColor
+    val color = Rgb.parse(data.snapshot.activeBookSpineColor)
     // A very light or very dark colour gets an outline. It shows only in the mode that needs it: in the other it is the same colour.
-    val outlined = Rgb.parse(hex)?.let { c -> Ground.entries.any { SpineColors.needsOutline(c, it) } } == true
+    val outlined = color != null && Ground.entries.any { SpineColors.needsOutline(color, it) }
     val outline = if (outlined) 1f else 0f
+    val edge = color?.let { dayNight(SpineColors.outline(it, Ground.LIGHT), SpineColors.outline(it, Ground.DARK)) } ?: WidgetColors.ringPaused
+    val fill = color?.let { ColorProvider(Color(it)) } ?: WidgetColors.ringPaused
     Box(
         modifier = GlanceModifier
             .size(d.coverWidth.dp, d.book.dp)
             .cornerRadius(4.dp)
-            .background(spineMarker(hex))
+            .background(edge)
             .padding(outline.dp),
     ) {
         Box(
-            modifier = GlanceModifier.fillMaxSize().cornerRadius((4f - outline).dp).background(spineColor(hex)),
+            modifier = GlanceModifier.fillMaxSize().cornerRadius((4f - outline).dp).background(fill),
             contentAlignment = Alignment.Center,
         ) {
             data.book?.cover?.let { Image(ImageProvider(it), null, GlanceModifier.fillMaxSize(), ContentScale.Fit) }
