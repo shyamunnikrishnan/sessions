@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +59,7 @@ import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.SwitchRow
 import app.readingclock.ui.TextAction
+import app.readingclock.ui.flushEnd
 import app.readingclock.ui.formatLongDay
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
@@ -108,7 +111,7 @@ fun AddBookSheet(
     fun add(t: String, a: String, isbn: String?, cover: String?, color: String, totalPages: Int? = null, startPage: Int? = null, language: String? = null) {
         val dup = Reads.match(existing, t, a, isbn)
         if (dup?.status == BookStatus.READING) {
-            showMessage("${dup.title} is already in your Rolodex")
+            showMessage("${dup.title} is already in your books")
             onDismiss()
             return
         }
@@ -126,13 +129,13 @@ fun AddBookSheet(
             results = emptyList(); status = null; return@LaunchedEffect
         }
         delay(400)
-        status = "Searching…"
+        status = SEARCHING
         status = try {
             results = OpenLibrary.search(query)
-            if (results.isEmpty()) "No matches. Add it by hand instead." else null
+            if (results.isEmpty()) "No matches" else null
         } catch (e: Exception) {
             results = emptyList()
-            "Search needs a connection. Add it by hand instead."
+            "Search needs a connection"
         }
     }
 
@@ -170,8 +173,8 @@ fun AddBookSheet(
                 status?.let {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(it, style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.weight(1f))
-                        if (it.contains("by hand")) {
-                            TextAction("Add by hand", { title = query; mode = AddMode.MANUAL })
+                        if (it != SEARCHING) {
+                            TextAction("Add by hand", { title = query; mode = AddMode.MANUAL }, Modifier.flushEnd())
                         }
                     }
                 }
@@ -236,7 +239,7 @@ private fun KnownBook(book: Book, resetHour: Int, onAgain: () -> Unit, onSeparat
         }
         Spacer(Modifier.height(8.dp))
         if (finished) ActionRow("Read again", READ_AGAIN_DETAIL, onClick = onAgain)
-        else ActionRow("Continue reading", "Brings it back with its time and pages", onClick = onAgain)
+        else ActionRow("Continue reading", onClick = onAgain)
         Hairline()
         ActionRow("Add as a separate book", onClick = onSeparate)
         Hairline()
@@ -244,7 +247,9 @@ private fun KnownBook(book: Book, resetHour: Int, onAgain: () -> Unit, onSeparat
     }
 }
 
-private const val READ_AGAIN_DETAIL = "Starts at the beginning with no time on it. Your earlier read is kept."
+private const val SEARCHING = "Searching…"
+
+private const val READ_AGAIN_DETAIL = "Starts from page 1. Your earlier read is kept."
 
 @Composable
 private fun BookFields(title: String, onTitle: (String) -> Unit, author: String, onAuthor: (String) -> Unit) {
@@ -258,7 +263,7 @@ private fun BookFields(title: String, onTitle: (String) -> Unit, author: String,
     Spacer(Modifier.height(8.dp))
     OutlinedTextField(
         value = author, onValueChange = onAuthor,
-        label = { Text("Author (optional)", style = Type.caption) },
+        label = { Text("Author", style = Type.caption) },
         singleLine = true, textStyle = Type.body,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         modifier = Modifier.fillMaxWidth(),
@@ -268,7 +273,11 @@ private fun BookFields(title: String, onTitle: (String) -> Unit, author: String,
 /** Optional page numbers. The total may come from book data; editions differ, so it can always be changed. */
 @Composable
 private fun PageFields(total: String, onTotal: (String) -> Unit, page: String, onPage: (String) -> Unit) {
-    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Side by side, the labels would wrap at large text sizes and run into the field above.
+    if (LocalDensity.current.fontScale >= 1.3f) {
+        PageField("Total pages", total, onTotal, Modifier.padding(top = 8.dp))
+        PageField("Page I'm on now", page, onPage, Modifier.padding(top = 8.dp))
+    } else Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PageField("Total pages", total, onTotal, Modifier.weight(1f))
         PageField("Page I'm on now", page, onPage, Modifier.weight(1f))
     }
@@ -279,7 +288,7 @@ private fun PageFields(total: String, onTotal: (String) -> Unit, page: String, o
 private fun SpineColorPicker(selected: String, picked: Boolean, earlier: String?, onPick: (String?) -> Unit) {
     Row(Modifier.padding(top = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Spine colour", style = Type.body, color = tokens.inkSecondary, modifier = Modifier.weight(1f))
-        if (picked) TextAction("Use automatic", { onPick(null) })
+        if (picked) TextAction("Use automatic", { onPick(null) }, Modifier.flushEnd())
     }
     ColourChoices(SpineColors.choices, SpineColors.moreChoices, selected, earlier) { onPick(SpineColors.picked(it)) }
 }
@@ -320,11 +329,11 @@ fun BookActionsSheet(
                 }
                 if (onSummary != null) {
                     Hairline()
-                    ActionRow("Reading summary", "Of the times you finished it", onClick = onSummary)
+                    ActionRow("Reading summary", onClick = onSummary)
                 }
             } else {
                 if (onSummary != null) {
-                    ActionRow("Reading summary", "Time, days and pace", onClick = onSummary)
+                    ActionRow("Reading summary", onClick = onSummary)
                     Hairline()
                 }
                 if (book.status == BookStatus.FINISHED) {
@@ -335,14 +344,14 @@ fun BookActionsSheet(
                     }
                     Hairline()
                 }
-                ActionRow("Back to reading", if (book.status == BookStatus.FINISHED) "Not finished after all. Carries on where you were." else "Returns it to your books") {
+                ActionRow("Back to reading", if (book.status == BookStatus.FINISHED) "Carries on where you were" else null) {
                     app.clockChange { editBook(book.id) { it.copy(status = BookStatus.READING, finishedEpochMs = null) } }
                     onDone("${book.title} is back in your books")
                     onDismiss()
                 }
             }
             Hairline()
-            ActionRow("Edit book", "Title, pages, language and colour") { onEdit() }
+            ActionRow("Edit book") { onEdit() }
             Hairline()
             ActionRow("Find cover", "Searches Open Library by title and author") {
                 onDismiss()
@@ -380,7 +389,7 @@ fun BookActionsSheet(
                     onDismiss()
                 }
             }
-            ActionRow(if (saving) "Saving cover…" else "Choose cover from photos", "Use a photo of your own copy") {
+            ActionRow(if (saving) "Saving cover…" else "Choose cover from photos") {
                 if (!saving) picker.launch(
                     androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
@@ -389,7 +398,7 @@ fun BookActionsSheet(
             }
             if (book.status == BookStatus.READING) {
                 Hairline()
-                ActionRow("Archive", "Moves it to Finished and archived. Its time stays in History.") {
+                ActionRow("Archive", "Its time stays in History") {
                     app.clockChange { retireBook(book.id, BookStatus.ARCHIVED) }
                     onDone("Archived ${book.title}")
                     onDismiss()
@@ -500,7 +509,8 @@ fun PastBooksSheet(books: List<Book>, past: List<PastRead>, seconds: Map<Long, L
     AppSheet(onDismiss) {
         SheetTitle("Finished and archived")
         LazyColumn {
-            items(books, key = { it.id }) { book ->
+            itemsIndexed(books, key = { _, book -> book.id }) { i, book ->
+                if (i > 0) Hairline()
                 Row(
                     Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(book) }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -519,9 +529,8 @@ fun PastBooksSheet(books: List<Book>, past: List<PastRead>, seconds: Map<Long, L
                             style = Type.caption, color = tokens.inkSecondary,
                         )
                     }
-                    Text(app.readingclock.domain.Durations.short(seconds[book.id] ?: 0), style = Type.caption, color = tokens.inkSecondary)
+                    Text(app.readingclock.domain.Durations.short(seconds[book.id] ?: 0), style = Type.captionMedium, color = tokens.inkSecondary)
                 }
-                Hairline()
             }
         }
     }

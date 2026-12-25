@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import app.readingclock.data.ThemeMode
 import app.readingclock.ui.history.HistoryScreen
+import app.readingclock.ui.LocalHours24
 import app.readingclock.ui.openGoodreads
 import app.readingclock.ui.settings.SettingsScreen
 import app.readingclock.ui.stats.StatsScreen
@@ -73,11 +75,15 @@ class MainActivity : ComponentActivity() {
     private var rolodexPending by mutableStateOf(false)
     private var tabRequest by mutableIntStateOf(0)
 
+    /** The phone's 12- or 24-hour setting. Android doesn't restart the app when it changes, so it is read on every return. */
+    private var phoneHours24 by mutableStateOf(false)
+
     /** Set when the phone's Do Not Disturb settings ask for this app's; cleared once shown. */
     private var settingsPending by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        phoneHours24 = DateFormat.is24HourFormat(this)
         enableEdgeToEdge()
         requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         if (savedInstanceState == null) handleIntent(intent)
@@ -94,7 +100,9 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             ReadingClockTheme(dark) {
-                AppScaffold(app, rolodexPending, { rolodexPending = false }, tabRequest, settingsPending, { settingsPending = false })
+                CompositionLocalProvider(LocalHours24 provides phoneHours24) {
+                    AppScaffold(app, rolodexPending, { rolodexPending = false }, tabRequest, settingsPending, { settingsPending = false })
+                }
             }
         }
     }
@@ -117,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        phoneHours24 = DateFormat.is24HourFormat(this)
         (application as ReadingClockApp).pageLookup.start()
     }
 

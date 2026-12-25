@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,7 +53,8 @@ fun LanguageField(app: ReadingClockApp, language: String?, onPick: (String?) -> 
             language?.let(Languages::name) ?: "Not set", style = Type.body, textAlign = TextAlign.End,
             color = if (language == null) t.inkSecondary else t.inkPrimary, modifier = Modifier.weight(1f),
         )
-        Icon(painterResource(R.drawable.app_ic_chevron_right), null, tint = t.inkSecondary, modifier = Modifier.padding(start = 4.dp))
+        // The arrow itself, not the empty edge of its icon, ends on the margin.
+        Icon(painterResource(R.drawable.app_ic_chevron_right), null, tint = t.inkSecondary, modifier = Modifier.offset(x = 8.dp))
     }
     if (open) {
         LanguageDialog(app, language, onDismiss = { open = false }) {

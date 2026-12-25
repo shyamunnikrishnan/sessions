@@ -33,7 +33,7 @@ fun BackupHint(app: ReadingClockApp, onOpen: () -> Unit) {
     val state by app.prefs.autoBackup.collectAsState(initial = null)
     if (state?.showOnToday != true) return
     val t = tokens
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Button, onClickLabel = "open Settings", onClick = onOpen).padding(horizontal = 8.dp),

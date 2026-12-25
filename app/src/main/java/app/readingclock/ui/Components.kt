@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,13 +42,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.readingclock.ReadingClockApp
@@ -75,7 +80,7 @@ fun SwitchRow(title: String, caption: String?, checked: Boolean, horizontalPaddi
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = if (caption == null) 56.dp else 64.dp)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -120,13 +125,23 @@ fun Fact(label: String, value: String) {
 @Composable
 fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp),
+        // The action's own padding reaches past the margin, so that its text ends on it.
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = if (action == null) 20.dp else 20.dp - ACTION_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = Type.heading, color = tokens.inkPrimary, modifier = Modifier.weight(1f))
+        Text(title, style = Type.heading, color = tokens.inkPrimary, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
         if (action != null) TextAction(action, onAction)
     }
 }
+
+/** Room round the text of a [TextAction], for its touch area. */
+private val ACTION_PADDING = 8.dp
+
+/** Lines the text of a [TextAction] up with what is above and below it on the left; its touch area reaches past that. */
+fun Modifier.flushStart(): Modifier = offset(x = -ACTION_PADDING)
+
+/** The same on the right. */
+fun Modifier.flushEnd(): Modifier = offset(x = ACTION_PADDING)
 
 @Composable
 fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -135,7 +150,7 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier)
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = ACTION_PADDING),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Type.captionMedium, color = tokens.accent)
@@ -180,12 +195,14 @@ fun Pill(
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val t = tokens
+    val density = LocalDensity.current
     Row(
         modifier
             .height(40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(t.surfaceElevated)
-            .padding(3.dp),
+            // Not clipped: that would also cut the options' touch areas, which are taller than the control.
+            .background(t.surfaceElevated, RoundedCornerShape(20.dp))
+            .padding(3.dp)
+            .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEach { (value, label) ->
@@ -196,10 +213,13 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                     .height(34.dp)
                     .clip(RoundedCornerShape(17.dp))
                     .background(if (on) t.accent else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(value) },
+                    .selectable(selected = on, role = Role.Tab) { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Type.captionMedium, color = if (on) t.onAccent else t.inkSecondary, maxLines = 1)
+                // Larger than this, "Time per book" no longer fits in half the width.
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.6f))) {
+                    Text(label, style = Type.captionMedium, color = if (on) t.onAccent else t.inkSecondary, maxLines = 1, softWrap = false)
+                }
             }
         }
     }
@@ -293,24 +313,34 @@ fun ColourChoices(
     val open = opened || (active && !main.has(chosen))
     val colours = main + if (open) more + listOfNotNull(own?.let { NamedColour("Your own colour", it) }) else emptyList()
 
-    Column(Modifier.widthIn(max = 400.dp).selectableGroup()) {
+    // The circles, not their touch areas, start and end where the text above them does.
+    Column(Modifier.widthIn(max = 400.dp).bleed((SWATCH_TOUCH - SWATCH) / 2).selectableGroup()) {
         colours.chunked(PER_ROW).forEach { row ->
-            Row {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 row.forEach { (name, hex) ->
-                    Swatch(name, shown(hex), active && hex.equals(chosen, ignoreCase = true), Modifier.weight(1f)) {
+                    Swatch(name, shown(hex), active && hex.equals(chosen, ignoreCase = true), Modifier.width(SWATCH_TOUCH)) {
                         opened = open
                         kept = own
                         onPick(hex)
                     }
                 }
-                repeat(PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(PER_ROW - row.size) { Spacer(Modifier.width(SWATCH_TOUCH)) }
             }
         }
     }
-    if (!open) TextAction("More options", { opened = true })
+    if (!open) TextAction("More options", { opened = true }, Modifier.flushStart())
 }
 
 private const val PER_ROW = 6
+private val SWATCH = 32.dp
+private val SWATCH_TOUCH = 48.dp
+
+/** Makes something wider than its place by [by] on both sides, over the margins around it. */
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra))
+    layout((placeable.width - extra).coerceAtLeast(0), placeable.height) { placeable.place(-extra / 2, 0) }
+}
 
 /** A small round swatch for picking a colour. */
 @Composable
@@ -320,12 +350,12 @@ private fun Swatch(name: String, hex: String, selected: Boolean, modifier: Modif
     val gap = selected && Rgb.parse(hex)?.let { Rgb.contrast(it, ink.toArgb()) < 1.5 } == true
     Box(
         modifier
-            .height(48.dp)
+            .height(SWATCH_TOUCH)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(32.dp)) {
+        Box(Modifier.size(SWATCH)) {
             Box(Modifier.fillMaxSize().padding(if (gap) 5.dp else 0.dp).spineFill(hex, CircleShape))
             if (selected) Box(Modifier.fillMaxSize().border(2.dp, ink, CircleShape))
         }

@@ -65,6 +65,7 @@ import app.readingclock.ui.BookCover
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.TextAction
+import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatDayHeader
 import app.readingclock.ui.formatShortDay
 import app.readingclock.ui.sheets.EditAdjustmentSheet
@@ -146,7 +147,7 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
         item {
             // At large text sizes the pager drops to a second line.
             FlowRow(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
@@ -191,7 +192,7 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
                 if (c.goalDays > 0) {
                     Text(
                         (if (c.goalDays == c.windowDays) "${c.metDays} of last ${c.windowDays} days met" else "${c.metDays} of ${c.goalDays} recent goal days met") +
-                            " · " + if (c.currentStreak == 0) "no current streak" else "${c.currentStreak}-day current streak",
+                            if (c.currentStreak == 0) "" else " · ${c.currentStreak}-day streak",
                         style = Type.caption, color = t.inkSecondary,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
@@ -230,7 +231,7 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
         }
         when {
             detail == Detail.TIME_PER_BOOK -> {
-                if (data.bookTotals.isEmpty()) item { QuietLine("Books you add show their reading time here.") }
+                if (data.bookTotals.isEmpty()) item { QuietLine("No books yet.") }
                 data.bookTotals.forEachIndexed { i, bt ->
                     item(key = "book-${bt.book.id}") {
                         if (i > 0) Hairline(Modifier.padding(horizontal = 20.dp))
@@ -249,7 +250,7 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
             pickedDay != null -> {
                 dayLog(month.days.filter { it.dayKey == pickedDay }, pickedDay, data, { pickedDay = null }, edit)
                 item(key = "all-days") {
-                    TextAction("Show all days", { pickedDay = null }, Modifier.padding(horizontal = 12.dp))
+                    TextAction("Show all days", { pickedDay = null }, Modifier.padding(horizontal = 20.dp).flushStart())
                 }
             }
             else -> {
@@ -333,29 +334,32 @@ internal fun BookTimeRow(book: Book?, seconds: Long, activeDays: Int, status: St
     }
 }
 
-/** A cover, title and [details], with [trailing] on the right, or below them at large text sizes. */
+/**
+ * A cover, title and [details], with [trailing] on the right, or below them at large text sizes.
+ * Without a [book] it says [name], or "Unassigned", in line with the titles of the rows around it.
+ */
 @Composable
-internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, trailing: @Composable () -> Unit) {
+internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, trailing: @Composable () -> Unit) {
     val t = tokens
     val stacked = LocalDensity.current.fontScale >= 1.3f
     val detail = details.filter { it.isNotBlank() }.joinToString(" · ")
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = if (book == null) 56.dp else 72.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val coverSize = Modifier.width(36.dp)
+        val coverSize = Modifier.width(40.dp)
         if (book == null) {
             Box(coverSize)
         } else {
             BookCover(
                 book.title, book.spineColor, book.coverUrl,
-                coverSize.height(54.dp).clip(RoundedCornerShape(4.dp)),
+                coverSize.height(60.dp).clip(RoundedCornerShape(4.dp)),
                 showTitle = false,
             )
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             if (book == null) {
-                Text("Unassigned", style = Type.body, color = t.inkSecondary)
+                Text(name ?: "Unassigned", style = Type.body, color = if (name == null) t.inkSecondary else t.inkPrimary)
             } else {
                 Text(book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
             }
@@ -507,11 +511,12 @@ private fun DayRow(day: DayStat, highlighted: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatDayHeader(day.dayKey), style = Type.body, color = t.inkPrimary, modifier = Modifier.weight(1f))
-            Text(Durations.short(day.seconds), style = Type.bodyBold, color = t.inkPrimary)
-            if (over > 0) {
-                Text(" +${Durations.short(over)}", style = Type.bodyBold.copy(fontWeight = FontWeight.Bold), color = t.accent)
+        // At large text sizes the time goes under a date it doesn't fit beside.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatDayHeader(day.dayKey), style = Type.body, color = t.inkPrimary, modifier = Modifier.padding(end = 12.dp))
+            Row {
+                Text(Durations.short(day.seconds), style = Type.bodyBold, color = t.inkPrimary)
+                if (over > 0) Text(" +${Durations.short(over)}", style = Type.bodyBold, color = t.accent)
             }
         }
         // Progress against the goal, so a day without one has no bar.

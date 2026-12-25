@@ -193,7 +193,7 @@ private fun LazyListScope.statsItems(
     val day: (String) -> String = { if (s.year != null) formatShortDay(it) else formatLongDay(it) }
     item(key = "head", contentType = "head") { Head(s, data.years, data.yearsRead, onYear) }
     if (s.isEmpty) {
-        item(key = "empty") { QuietLine(if (s.year == null) "Your reading adds up here." else "Nothing read yet this year.") }
+        item(key = "empty") { QuietLine(if (s.year == null) "Nothing read yet." else "Nothing read yet this year.") }
         return
     }
 
@@ -247,7 +247,7 @@ private fun LazyListScope.statsItems(
             is Milestone.Finished -> BookRow(m.finish.book, listOf(if (m.first) "First book finished" else if (s.soFar || s.year == null) "Latest book finished" else "Last book finished"), titleLines = 2) {
                 Caption(day(m.dayKey))
             }
-            is Milestone.Hours -> Box(Modifier.padding(horizontal = 20.dp)) { Fact("${number(m.hours)} hours read", day(m.dayKey)) }
+            is Milestone.Hours -> BookRow(null, emptyList(), name = "${number(m.hours)} hours read") { Caption(day(m.dayKey)) }
         }
     }
 
@@ -277,7 +277,7 @@ private fun LazyListScope.statsItems(
                 }
             }
         }
-        s.longestDay?.let { add { Box(Modifier.padding(horizontal = 20.dp)) { Fact("Longest day", "${day(it.dayKey)} · ${Durations.short(it.seconds)}") } } }
+        s.longestDay?.let { add { BookRow(null, listOf("Longest day"), name = day(it.dayKey)) { Caption(Durations.short(it.seconds)) } } }
     }
     section(if (s.longestBook != null) "Longest and shortest" else "Longest", lengths) { it() }
 
@@ -301,7 +301,7 @@ private fun LazyListScope.statsItems(
 private fun Head(s: Stats, years: List<Int>, yearsRead: List<Int>, onYear: (Int) -> Unit) {
     val t = tokens
     val at = years.indexOf(s.year)
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (s.year == null) {
             AllTime(s.firstKey, yearsRead, onYear, Modifier.weight(1f))
         } else {

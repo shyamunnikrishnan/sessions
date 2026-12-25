@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,6 +69,8 @@ import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.SpineBar
 import app.readingclock.ui.formatDayHeader
 import app.readingclock.ui.formatTime
+import app.readingclock.ui.formatTimeRange
+import app.readingclock.ui.hours24
 import app.readingclock.ui.rememberNow
 import app.readingclock.ui.sheets.AddBookSheet
 import app.readingclock.ui.sheets.BookActionsSheet
@@ -202,15 +206,17 @@ fun TodayScreen(
                 val minSeconds = settings?.timeLeftAfterSeconds ?: Long.MAX_VALUE
                 val readSeconds = closedSeconds[book.id] ?: 0
                 val timeLeftOn = settings?.timeLeftEnabled == true
+                val hint = active && timeLeftOn && hintClosedDay.let { it != null && it != dayKey } && Pages.needsPages(book, allSessions, readSeconds, minSeconds)
                 RolodexRow(
                     book = book,
                     active = active,
                     seconds = totals[book.id] ?: 0,
                     progress = pages[book.id]?.shownAfter(readSeconds, minSeconds)?.text,
+                    hintBelow = hint,
                     onClick = { app.clockChange { setActiveBook(if (active) null else book.id) } },
                     onActions = { sheet = TodaySheet.Actions(book) },
                 )
-                if (active && timeLeftOn && hintClosedDay.let { it != null && it != dayKey } && Pages.needsPages(book, allSessions, readSeconds, minSeconds)) {
+                if (hint) {
                     PagesHint(
                         onAdd = { sheet = TodaySheet.NotePage(null, book.id) },
                         onDismiss = { app.appScope.launch { app.prefs.setPagesHintClosedDay(dayKey) } },
@@ -218,14 +224,14 @@ fun TodayScreen(
                 }
             }
         }
-        item(key = "goodreads-shelf") { ShelfLink { openLink(GoodreadsLinks.SHELF_URL) } }
+        item(key = "goodreads-shelf") { ShelfLink(underBooks = booksNow.isNotEmpty()) { openLink(GoodreadsLinks.SHELF_URL) } }
         val pastCount = allBooks.count { it.status != BookStatus.READING }
         if (pastCount > 0) {
             item(key = "past-books") {
-                SectionHeader("Finished and archived · $pastCount", "Show", { sheet = TodaySheet.PastBooks })
+                SectionHeader("Finished and archived · $pastCount", "Show", { sheet = TodaySheet.PastBooks }, Modifier.padding(top = 12.dp))
             }
         }
-        item(key = "log-divider") { Hairline(Modifier.padding(top = 20.dp)) }
+        item(key = "log-divider") { Hairline(Modifier.padding(top = 8.dp)) }
         item(key = "log-header") {
             SectionHeader("Today's sessions", "+ Log session", { sheet = TodaySheet.LogSession })
         }
@@ -235,7 +241,7 @@ fun TodayScreen(
         if (entries.isEmpty()) {
             item(key = "log-empty") {
                 Text(
-                    "No sessions yet today. Tap play to start.",
+                    "No sessions yet today.",
                     style = Type.body, color = tokens.inkSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -344,7 +350,7 @@ private fun Controls(s: TimerSnapshot, onStep: (Boolean) -> Unit, onToggle: () -
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Pill("−$step", { onStep(false) }, Modifier.width(88.dp))
+        Pill("−$step", { onStep(false) }, Modifier.width(88.dp), horizontalPadding = 8.dp)
         Spacer(Modifier.width(24.dp))
         Box(
             Modifier
@@ -363,14 +369,15 @@ private fun Controls(s: TimerSnapshot, onStep: (Boolean) -> Unit, onToggle: () -
             )
         }
         Spacer(Modifier.width(24.dp))
-        Pill("+$step", { onStep(true) }, Modifier.width(88.dp))
+        Pill("+$step", { onStep(true) }, Modifier.width(88.dp), horizontalPadding = 8.dp)
     }
 }
 
 /**
- * One book in the Rolodex list, laid out like the Add Book search results: small cover, title over
- * author and the page reached when known, time read on the right. Tap makes it the active book (tap again to clear); the ⋮ button
- * or a long-press opens finish, edit and archive.
+ * One book in the Rolodex list: small cover, title with the time read at the end of its line, author,
+ * and the page reached when known, which gets the full width. At large text sizes the time goes last.
+ * Tap makes it the active book (tap again to clear); the ⋮ button or a long-press opens finish, edit
+ * and archive.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -379,16 +386,22 @@ private fun RolodexRow(
     active: Boolean,
     seconds: Long,
     progress: String?,
+    /** The pages message follows, and belongs closer to the book than to the line under it. */
+    hintBelow: Boolean,
     onClick: () -> Unit,
     onActions: () -> Unit,
 ) {
     val t = tokens
+    val stacked = LocalDensity.current.fontScale >= 1.3f
+    val time: @Composable (Modifier) -> Unit = {
+        Text(Durations.short(seconds), style = Type.captionMedium, color = if (active) t.accent else t.inkSecondary, modifier = it)
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onActions, onLongClickLabel = "Book actions")
             .semantics { contentDescription = listOfNotNull(book.title, if (active) "reading now" else null, progress).joinToString() }
-            .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 20.dp, top = 8.dp, bottom = if (hintBelow) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -399,18 +412,21 @@ private fun RolodexRow(
         ) {
             BookCover(book.title, book.spineColor, book.coverUrl, Modifier.fillMaxSize(), showTitle = false)
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-            Text(book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Row {
+                Text(
+                    book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).alignByBaseline(),
+                )
+                if (!stacked) time(Modifier.padding(start = 8.dp).alignByBaseline())
+            }
             Text(
                 book.author.ifBlank { "Unknown author" },
                 style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (progress != null) Text(progress, style = Type.captionMedium, color = t.inkSecondary)
+            if (stacked) time(Modifier)
         }
-        Text(
-            Durations.short(seconds),
-            style = Type.captionMedium, color = if (active) t.accent else t.inkSecondary,
-        )
         Box(
             Modifier
                 .size(48.dp)
@@ -418,7 +434,8 @@ private fun RolodexRow(
                 .semantics { contentDescription = "Book actions" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(R.drawable.app_ic_more), null, tint = t.inkSecondary, modifier = Modifier.size(20.dp))
+            // The dots are narrow: moved a little, they end on the same line as the rest.
+            Icon(painterResource(R.drawable.app_ic_more), null, tint = t.inkSecondary, modifier = Modifier.offset(x = 2.dp).size(20.dp))
         }
     }
 }
@@ -427,7 +444,7 @@ private fun RolodexRow(
 @Composable
 private fun PagesHint(onAdd: () -> Unit, onDismiss: () -> Unit) {
     val t = tokens
-    Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Button, onClick = onAdd).padding(horizontal = 8.dp),
@@ -462,21 +479,27 @@ private fun EmptyRolodex(onAdd: () -> Unit) {
     }
 }
 
-/** Opens the user's currently-reading shelf on Goodreads. The icon lines up with the covers above it. */
+/**
+ * Opens the user's currently-reading shelf on Goodreads. It is the last row of the book list: a line
+ * above it as between books, the icon under the covers and the label under the titles. Without books
+ * there is nothing to line up with, and it starts at the margin.
+ */
 @Composable
-private fun ShelfLink(onClick: () -> Unit) {
+private fun ShelfLink(underBooks: Boolean, onClick: () -> Unit) {
     val t = tokens
+    if (underBooks) Hairline(Modifier.padding(horizontal = 20.dp))
     Row(
         Modifier
-            .padding(start = 10.dp)
+            .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClickLabel = "open your currently reading books in Goodreads", onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.app_ic_bookshelf), null, tint = t.accent, modifier = Modifier.size(20.dp))
-        Text("Goodreads shelf", style = Type.captionMedium, color = t.accent, modifier = Modifier.padding(start = 8.dp))
+        Box(Modifier.width(if (underBooks) 40.dp else 20.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.app_ic_bookshelf), null, tint = t.accent, modifier = Modifier.offset(x = if (underBooks) 0.dp else (-2).dp).size(20.dp))
+        }
+        Text("Goodreads shelf", style = Type.captionMedium, color = t.accent, modifier = Modifier.padding(start = if (underBooks) 12.dp else 8.dp))
     }
 }
 
@@ -520,7 +543,7 @@ fun SessionRow(session: Session, book: Book?, now: Long, onClick: () -> Unit) {
                 Text("Unassigned", style = Type.body, color = t.inkSecondary)
             }
         },
-        subtitle = formatTime(session.startEpochMs) + " – " + (session.endEpochMs?.let { formatTime(it) } ?: "now"),
+        subtitle = formatTimeRange(session.startEpochMs, session.endEpochMs, hours24),
         trailing = Durations.short(History.sessionSeconds(session, now)),
         onClick = onClick,
         trailingAccent = running,
@@ -532,7 +555,7 @@ fun AdjustmentRow(adjustment: Adjustment, book: Book?, onClick: () -> Unit) {
     LogRow(
         spine = book?.spineColor,
         title = { Text("${Durations.signed(adjustment.deltaSeconds)} · Adjustment", style = Type.body, color = tokens.inkPrimary) },
-        subtitle = formatTime(adjustment.createdEpochMs) + (book?.let { " · ${it.title}" } ?: ""),
+        subtitle = formatTime(adjustment.createdEpochMs, hours24) + (book?.let { " · ${it.title}" } ?: ""),
         trailing = null,
         onClick = onClick,
     )

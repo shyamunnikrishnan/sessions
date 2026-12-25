@@ -62,14 +62,14 @@ fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)
                         Text(book.author, style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (summary.finished) ShareButton({ sharing = SharePicture.of(book, read) }, Modifier.align(Alignment.Top).offset(x = 12.dp, y = (-12).dp))
+                if (summary.finished) ShareButton({ sharing = SharePicture.of(book, read) }, Modifier.align(Alignment.Top).offset(x = 16.dp, y = (-12).dp))
             }
             if (reads.size > 1) {
                 ReadChooser(reads.map { it.number to it.label }, read.number, { picked = it }, Modifier.padding(top = 12.dp))
             }
-            Text(Durations.short(summary.seconds), style = Type.dial, color = t.inkPrimary, modifier = Modifier.padding(top = 16.dp))
+            Text(Durations.short(summary.seconds), style = Type.dial, color = t.inkPrimary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             // With only one read to show there is nothing to switch, but it still says which one it is.
-            Text(if (read.of > 1 && reads.size == 1) "spent reading · ${read.label}" else "spent reading", style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(bottom = 12.dp))
+            if (read.of > 1 && reads.size == 1) Text(read.label, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(bottom = 12.dp))
             Fact("Started", formatLongDay(summary.firstDay))
             Hairline()
             Fact(if (summary.finished) "Finished" else "Last read", formatLongDay(summary.lastDay))

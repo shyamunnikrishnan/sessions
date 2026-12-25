@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,8 +66,10 @@ import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.SwitchRow
 import app.readingclock.ui.TextAction
+import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatHour
 import app.readingclock.ui.formatTime
+import app.readingclock.ui.hours24
 import app.readingclock.ui.sheets.AppSheet
 import app.readingclock.ui.sheets.PageField
 import app.readingclock.ui.sheets.SheetButtons
@@ -83,6 +87,9 @@ import java.util.Locale
 private const val MIN_GOAL_MIN = 30
 private const val MAX_GOAL_MIN = 240
 private const val GOAL_STEP_MIN = 15
+
+/** Rows have less room above and below their text than a [Group] has. This makes up for it next to a line. */
+private val ROW_EDGE = 6.dp
 
 /** Index of the Data section, the last item in the list. */
 private const val DATA_INDEX = 7
@@ -232,7 +239,7 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
         item {
             SwitchRow(
                 title = "Daily goal",
-                caption = if (st.goalEnabled) "Read towards a set time each day" else "Off · the clock just counts up as you read",
+                caption = null,
                 checked = st.goalEnabled,
             ) { on -> app.clockChange { setGoalEnabled(on) } }
             if (st.goalEnabled) Group("Time per day", value = Durations.short(((dragging?.toLong() ?: (goalSeconds / 60)) * 60))) {
@@ -250,7 +257,7 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                         activeTickColor = t.onAccent.copy(alpha = 0.4f), inactiveTickColor = t.tickMark,
                     ),
                 )
-                Caption("Applies to today and later days. Past days keep their goal.")
+                Caption("Past days keep their goal.")
             }
             if (st.goalEnabled) Group("Main number") {
                 Segmented(
@@ -259,20 +266,19 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                     { up -> app.clockChange { setCountUp(up) } },
                     Modifier.fillMaxWidth(),
                 )
-                Caption(if (st.countUp) "Counts up all your reading for the day." else "Counts down to the goal, then counts what you read past it.")
             }
             Hairline()
         }
 
         item {
-            Group("Day resets at", value = formatHour(st.resetHour)) {
+            Group("Day resets at", value = formatHour(st.resetHour, hours24)) {
                 Segmented(
-                    (0..5).map { it to if (it == 0) "12" else "$it" },
+                    (0..5).map { it to if (it == 0 && !hours24) "12" else "$it" },
                     st.resetHour,
                     { h -> app.clockChange { setResetHour(h) } },
                     Modifier.fillMaxWidth(),
                 )
-                Caption("Reading before this hour counts for the day before. Logged days don't move.")
+                Caption("Reading before this hour counts for the day before.")
             }
             Hairline()
         }
@@ -290,7 +296,8 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
         }
 
         item {
-            Group("Appearance") {
+            // "More options" has room of its own under its text.
+            Group("Appearance", bottom = 4.dp) {
                 Segmented(
                     listOf(ThemeMode.SYSTEM to "System", ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light"),
                     st.theme,
@@ -305,15 +312,16 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
         }
 
         item {
+            Spacer(Modifier.height(ROW_EDGE))
             SwitchRow(
-                title = "Ongoing notification",
-                caption = "Live timer with Pause and +${ReadingNotification.formatStep(st.stepSeconds)} while you read",
+                title = "Notification while reading",
+                caption = null,
                 checked = st.ongoingNotification,
             ) { on -> scope.launch { app.prefs.setOngoingNotification(on); app.timerEffects.refresh() } }
             SwitchRow(
                 title = "Quiet while reading",
                 caption = when (quiet) {
-                    QuietStatus.OFF, QuietStatus.WORKING -> "Do Not Disturb goes on when the clock starts and off when it stops"
+                    QuietStatus.OFF, QuietStatus.WORKING -> "Do Not Disturb while the clock runs"
                     QuietStatus.NEEDS_ACCESS -> "Not working · Sessions needs Do Not Disturb access"
                     QuietStatus.RULE_DISABLED -> "Not working · Sessions is off in the phone's Do Not Disturb settings"
                 },
@@ -322,67 +330,67 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
             // Only the turn from time left to overtime needs one.
             if (st.goalEnabled && !st.countUp) LinkRow(
                 title = "Exact alarms",
-                caption = if (exactAllowed) "Allowed · the goal flips to overtime on time" else "Not allowed · the goal flip can land up to 10 minutes late",
+                caption = if (exactAllowed) "Allowed" else "Not allowed · overtime can show up to 10 minutes late",
             ) {
                 context.startActivity(
                     Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")),
                 )
             }
-            Hairline()
+            Hairline(Modifier.padding(top = ROW_EDGE))
         }
 
         item {
             Text("Books", style = Type.heading, color = t.inkPrimary, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
             SwitchRow(
                 title = "Ask for my page when I stop",
-                caption = "After pausing in the app. You can always skip it.",
+                caption = null,
                 checked = st.pagePrompt,
             ) { on -> scope.launch { app.prefs.setPagePrompt(on) } }
             SwitchRow(
                 title = "Time left in book",
-                caption = if (st.timeLeftEnabled) "A rough estimate from the pages you note" else "Off",
+                caption = null,
                 checked = st.timeLeftEnabled,
             ) { on -> scope.launch { app.prefs.setTimeLeftEnabled(on); app.timerEffects.refresh() } }
             if (st.timeLeftEnabled) LinkRow(
                 title = "Show time left after",
-                caption = "Reading time in a book before it shows. Needs its total pages and the page you're on.",
+                caption = "Needs the total pages and the page you're on",
                 value = Durations.short(st.timeLeftAfterMinutes * 60L),
             ) { editingTimeLeft = true }
-            Hairline()
+            Hairline(Modifier.padding(top = ROW_EDGE))
         }
 
         item {
             Text("Data", style = Type.heading, color = t.inkPrimary, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
-            LinkRow("Save a backup", "Everything in one file: books, history, covers and settings") {
+            LinkRow("Save a backup", "Books, history, covers and settings") {
                 if (!busy) backupSaver.launch(backup.suggestedName())
             }
-            LinkRow("Restore a backup", "Replaces everything in the app with a saved backup") {
+            LinkRow("Restore a backup", "Replaces everything in the app") {
                 // Any type: some file apps don't label a zip as one. The file is checked before anything changes.
                 if (!busy) backupOpener.launch(arrayOf("*/*"))
             }
             SwitchRow(
                 title = "Automatic backup",
-                caption = if (auto.folder == null) "Saves a backup about once a week, to a folder you choose"
-                else "About once a week, if something changed. The newest 4 are kept.",
+                caption = if (auto.folder == null) "About once a week, to a folder you choose"
+                else "About once a week. The newest 4 are kept.",
                 checked = auto.folder != null,
             ) { on ->
                 if (busy) return@SwitchRow
                 if (on) folderPicker.launch(null) else runBackup("Couldn't turn it off") { app.portability.autoBackup.turnOff() }
             }
             auto.folder?.let { folder ->
-                LinkRow("Backup folder", folderCaption(auto)) { if (!busy) folderPicker.launch(Uri.parse(folder)) }
-                if (auto.failure != null) LinkRow("Try the backup again", "Checks the folder and saves a copy if something changed") {
+                LinkRow("Backup folder", folderCaption(auto, hours24)) { if (!busy) folderPicker.launch(Uri.parse(folder)) }
+                if (auto.failure != null) LinkRow("Try the backup again") {
                     runBackup("Couldn't save the backup") {
                         showMessage(if (app.portability.autoBackup.run()) "Automatic backup is working again" else "Couldn't save the backup")
                     }
                 }
             }
-            LinkRow("Export days as CSV", if (st.goalEnabled) "date, minutes read, goal, goal met" else "One row per day, with the minutes read") { share(Portability.Kind.PER_DAY) }
-            LinkRow("Export sessions as CSV", "Every session and adjustment, with its book") { share(Portability.Kind.PER_SESSION) }
-            LinkRow("Copy daily summary", "Plain text, one line per day") {
+            LinkRow("Export days as CSV") { share(Portability.Kind.PER_DAY) }
+            LinkRow("Export sessions as CSV") { share(Portability.Kind.PER_SESSION) }
+            LinkRow("Copy daily summary") {
                 scope.launch { app.portability.copyPerDayText(); showMessage("Daily summary copied") }
             }
-            LinkRow("Import from Goodreads", "Adds your currently-reading shelf from a library export") {
+            LinkRow("Import from Goodreads", "Your currently-reading shelf, from a library export") {
                 importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
             }
         }
@@ -392,14 +400,14 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
 /** Why the phone's settings are about to open. "Not now" also forgets a switch that came with a backup. */
 @Composable
 private fun QuietAccessSheet(onOpen: () -> Unit, onCancel: () -> Unit, onDismiss: () -> Unit) {
-    AppSheet(onDismiss) {
+    AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Allow Do Not Disturb access")
         Text(
-            "Android lets Sessions turn on Do Not Disturb while you read only after you allow it in the phone's settings.",
+            "Sessions needs it to keep the phone quiet while you read.",
             style = Type.body, color = tokens.inkSecondary,
         )
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextAction("Not now", onCancel)
+            TextAction("Not now", onCancel, Modifier.flushStart())
             Spacer(Modifier.weight(1f))
             Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Open settings", style = Type.bodyMedium)
@@ -426,7 +434,7 @@ private fun AccentChoice(st: Settings, onChange: (AccentSource, String?) -> Unit
     val color = st.accentColor?.takeIf { st.accentSource != AccentSource.ORANGE } ?: orange
     fun pick(hex: String) = if (hex == orange) onChange(AccentSource.ORANGE, null) else onChange(AccentSource.OWN, hex)
 
-    Text("Accent colour", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
+    Text("Accent colour", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
     Column(Modifier.selectableGroup()) {
         @Composable
         fun choice(on: Boolean, title: String, caption: String, onClick: () -> Unit) {
@@ -438,7 +446,8 @@ private fun AccentChoice(st: Settings, onChange: (AccentSource, String?) -> Unit
                     Text(title, style = Type.body, color = tokens.inkPrimary)
                     Text(caption, style = Type.caption, color = tokens.inkSecondary)
                 }
-                RadioButton(selected = on, onClick = null)
+                // Its circle has a small margin of its own.
+                RadioButton(selected = on, onClick = null, modifier = Modifier.offset(x = 2.dp))
             }
         }
         choice(followsBook, "From the book", "The spine colour you pick for it, or else its cover") { onChange(AccentSource.COVER, st.accentColor) }
@@ -456,10 +465,10 @@ private fun describe(c: Backup.Counts) = "${plural(c.books, "book")} and ${plura
 private val backupDate = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 
 /** Where the copies go and when the last one was saved, after what went wrong, if anything did. */
-private fun folderCaption(s: AutoBackupState): String {
+private fun folderCaption(s: AutoBackupState, hours24: Boolean): String {
     val name = s.folderName ?: "Folder"
     val saved = s.savedAtEpochMs?.let {
-        "last saved ${Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(backupDate)} at ${formatTime(it)}"
+        "last saved ${Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(backupDate)} at ${formatTime(it, hours24)}"
     } ?: "nothing saved yet"
     val problem = when (s.failure) {
         null -> return "$name · $saved"
@@ -474,9 +483,9 @@ private fun folderCaption(s: AutoBackupState): String {
 @Composable
 private fun RestoreSheet(pending: Backup.Pending, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val date = Instant.ofEpochMilli(pending.createdEpochMs).atZone(ZoneId.systemDefault()).format(backupDate)
-    AppSheet(onDismiss) {
+    AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Restore this backup?")
-        Text("Saved $date at ${formatTime(pending.createdEpochMs)}", style = Type.body, color = tokens.inkPrimary)
+        Text("Saved $date at ${formatTime(pending.createdEpochMs, hours24)}", style = Type.body, color = tokens.inkPrimary)
         Text("It holds ${describe(pending.holds)}.", style = Type.body, color = tokens.inkPrimary)
         Text(
             "Your current data will be replaced: ${describe(pending.current)}, with goals, covers and settings. " +
@@ -485,7 +494,7 @@ private fun RestoreSheet(pending: Backup.Pending, onDismiss: () -> Unit, onConfi
             style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(top = 12.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextAction("Cancel", onDismiss)
+            TextAction("Cancel", onDismiss, Modifier.flushStart())
             Spacer(Modifier.weight(1f))
             Button(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Replace my data", style = Type.bodyMedium)
@@ -497,8 +506,8 @@ private fun RestoreSheet(pending: Backup.Pending, onDismiss: () -> Unit, onConfi
 private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
 @Composable
-private fun Group(title: String, value: String? = null, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+private fun Group(title: String, value: String? = null, bottom: Dp = 16.dp, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottom)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = Type.body, color = tokens.inkPrimary, modifier = Modifier.weight(1f))
             if (value != null) Text(value, style = Type.bodyBold, color = tokens.accent)
@@ -513,19 +522,19 @@ private fun Caption(text: String) {
 }
 
 @Composable
-private fun LinkRow(title: String, caption: String, value: String? = null, onClick: () -> Unit) {
+private fun LinkRow(title: String, caption: String? = null, value: String? = null, onClick: () -> Unit) {
     val t = tokens
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = if (caption == null) 56.dp else 64.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.body, color = t.inkPrimary)
-            Text(caption, style = Type.caption, color = t.inkSecondary)
+            if (caption != null) Text(caption, style = Type.caption, color = t.inkSecondary)
         }
         if (value != null) Text(value, style = Type.bodyBold, color = t.accent, modifier = Modifier.padding(start = 12.dp))
     }
@@ -537,12 +546,12 @@ private fun TimeLeftSheet(minutes: Int, onSave: (Int) -> Unit, onDismiss: () -> 
     var text by remember { mutableStateOf(minutes.toString()) }
     val value = text.toIntOrNull() ?: 0
     val ok = value >= Settings.MIN_TIME_LEFT_AFTER_MIN
-    AppSheet(onDismiss) {
+    AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Show time left after")
         PageField("Minutes of reading in a book", text, { text = it.take(4) })
-        Text(
-            if (ok) Durations.short(value * 60L) else "At least ${Settings.MIN_TIME_LEFT_AFTER_MIN} minutes",
-            style = Type.caption, color = if (ok) tokens.inkSecondary else tokens.accent, modifier = Modifier.padding(top = 8.dp),
+        if (!ok) Text(
+            "At least ${Settings.MIN_TIME_LEFT_AFTER_MIN} minutes",
+            style = Type.caption, color = tokens.accent, modifier = Modifier.padding(top = 8.dp),
         )
         SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = ok) { onSave(value); onDismiss() }
     }

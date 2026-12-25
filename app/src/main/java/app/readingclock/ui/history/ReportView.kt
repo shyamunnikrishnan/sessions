@@ -63,7 +63,7 @@ internal fun ReportView(
     var sharing by remember { mutableStateOf<SharePicture?>(null) }
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onBack)
                         .semantics { contentDescription = "Back" },
@@ -79,7 +79,7 @@ internal fun ReportView(
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics(mergeDescendants = true) {}) {
                 Text(Durations.short(report.seconds), style = Type.dial, color = t.inkPrimary, modifier = Modifier.padding(top = 8.dp))
-                Text(if (report.soFar) "spent reading so far" else "spent reading", style = Type.caption, color = t.inkSecondary)
+                if (report.soFar) Text("so far", style = Type.caption, color = t.inkSecondary)
             }
         }
         item(key = "facts") { Facts(report) }

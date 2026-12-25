@@ -23,6 +23,7 @@ import app.readingclock.ReadingClockApp
 import app.readingclock.data.Book
 import app.readingclock.domain.TotalPages
 import app.readingclock.ui.TextAction
+import app.readingclock.ui.flushStart
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 
@@ -72,7 +73,7 @@ fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, lastPage: 
     val totalFirst = sessionId == null && lastPage != null && storedTotal == null
     val startAtTotal = remember { totalFirst }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AppSheet(onDismiss) {
+    AppSheet(onDismiss, scrolls = true) {
         SheetTitle("What page are you on?")
         Text(
             book.title, style = Type.bookTitle, color = tokens.inkSecondary,
@@ -99,7 +100,7 @@ fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, lastPage: 
         val question = "Did you start from a different page?"
         val askStart = onOtherStart?.let { open -> { open(page.text, total) } }
         // This one comes up by itself, so it keeps a plain way out.
-        if (sessionId != null && askStart != null) TextAction(question, askStart, Modifier.padding(top = 8.dp))
+        if (sessionId != null && askStart != null) TextAction(question, askStart, Modifier.padding(top = 8.dp).flushStart())
         SheetButtons(
             onDelete = if (sessionId != null) onDismiss else askStart, deleteLabel = if (sessionId != null) "Skip" else question,
             saveLabel = "Save", saveEnabled = savePage || newTotal != storedTotal,

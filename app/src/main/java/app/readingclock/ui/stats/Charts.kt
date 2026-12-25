@@ -54,6 +54,7 @@ import app.readingclock.domain.MonthTotal
 import app.readingclock.domain.WeekTotal
 import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.formatHourShort
+import app.readingclock.ui.hours24
 import app.readingclock.ui.monthYear
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
@@ -75,8 +76,12 @@ private fun barLabel(seconds: Long): String =
 
 @Composable
 internal fun ChartTitle(title: String, caption: String? = null) {
-    SectionHeader(title, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
-    if (caption != null) Text(caption, style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(horizontal = 20.dp))
+    if (caption == null) {
+        SectionHeader(title, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
+    } else Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 4.dp)) {
+        Text(title, style = Type.heading, color = tokens.inkPrimary, modifier = Modifier.semantics { heading() })
+        Text(caption, style = Type.caption, color = tokens.inkSecondary)
+    }
 }
 
 /** Text centred on [x], but kept inside the chart. */
@@ -296,14 +301,15 @@ private fun FixedBars(values: List<Long>, valued: (Int) -> Boolean, axis: (Int) 
 @Composable
 internal fun WhenYouRead(hours: List<Long>, start: Int = 4) {
     val best = hours.indices.maxBy { hours[it] }
-    ChartTitle("When you read", "Most between ${formatHourShort(best)} and ${formatHourShort((best + 1) % 24)}")
+    val h24 = hours24
+    ChartTitle("When you read", "Most between ${formatHourShort(best, h24)} and ${formatHourShort((best + 1) % 24, h24)}")
     val order = (0 until 24).map { (it + start) % 24 }
     FixedBars(
         order.map { hours[it] },
         valued = { order[it] == best },
-        axis = { i -> if (i % 6 == 0) formatHourShort(order[i]) else null },
+        axis = { i -> if (i % 6 == 0) formatHourShort(order[i], h24) else null },
         axisFromEdge = true,
-        description = order.filter { hours[it] > 0 }.joinToString { "${formatHourShort(it)}: ${Durations.short(hours[it])}" },
+        description = order.filter { hours[it] > 0 }.joinToString { "${formatHourShort(it, h24)}: ${Durations.short(hours[it])}" },
     )
 }
 
@@ -312,8 +318,7 @@ internal fun WhenYouRead(hours: List<Long>, start: Int = 4) {
 internal fun WeekdaysChart(days: List<Long>, weekStart: DayOfWeek) {
     fun name(day: DayOfWeek) = day.getDisplayName(TextStyle.FULL, Locale.US)
     val order = (0L..6L).map { weekStart.plus(it) }
-    val best = DayOfWeek.of(days.indices.maxBy { days[it] } + 1)
-    ChartTitle("By day of the week", "Most on ${name(best)}s")
+    ChartTitle("By day of the week")
     FixedBars(
         order.map { days[it.value - 1] },
         valued = { days[order[it].value - 1] > 0 },
