@@ -39,19 +39,22 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 
 **Your books**
 - Search [Open Library](https://openlibrary.org), add a book by hand, or import your currently-reading shelf from a Goodreads export.
-- Note the page you're on and see roughly how much reading is left.
+- All of them in one tab: the ones you're reading, finished and archived.
 - Use a found cover, a photo of your own copy, or a spine colour.
 - Read a book again without losing the first time.
 
-**Looking back**
-- A page for each book: around when you'll finish it, your pages over time, and its sessions.
+**When you'll finish**
+- Note the page you're on, and each book's page shows how much reading is left, around when you'll finish, and your pages over time.
+- Pick a date to finish by and see how much reading a day it takes.
 - Skip the notes, an introduction or pages in the middle, and they don't count as left to read.
-- Type in word counts to see your reading speed.
+- Add word counts to two or more finished books, and the app works out your reading speed in words a minute.
+
+**Looking back**
 - History by week and month, down to each session, which you can edit.
 - A summary when you finish a book: time, days, sessions and pages an hour.
 - Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.
 - A short report for each month.
-- Share a finished book, a month or a year as a picture, made on your phone.
+- Share a finished book, a month, a year or all time as a picture, made on your phone.
 
 **Your data stays yours**
 - Save everything to one file, or let the app save a weekly copy to a folder you choose.
