@@ -57,14 +57,17 @@ object Reads {
     }
 
     /** The finished read of [book], to be kept when it is started again. */
-    fun past(book: Book) = PastRead(bookId = book.id, createdEpochMs = book.createdEpochMs, finishedEpochMs = book.finishedEpochMs, startPage = book.startPage)
+    fun past(book: Book) = PastRead(bookId = book.id, createdEpochMs = book.createdEpochMs, finishedEpochMs = book.finishedEpochMs, startPage = book.startPage, endPage = book.endPage, skippedPages = book.skippedPages)
 
-    /** Back at the beginning, or at [page], and at the top of the Rolodex. Title, cover, colour and total pages belong to every read. */
+    /**
+     * Back at the beginning, or at [page], and at the top of the Rolodex. Title, cover, colour and total pages belong to every read; the
+     * end page and the skipped stretches stay too: what was skipped once will be skipped again.
+     */
     fun startedAgain(book: Book, page: Int?, nowEpochMs: Long): Book =
         book.copy(status = BookStatus.READING, createdEpochMs = nowEpochMs, finishedEpochMs = null, startPage = page)
 
     fun finishedAsBefore(book: Book, read: PastRead): Book =
-        book.copy(status = BookStatus.FINISHED, createdEpochMs = read.createdEpochMs, finishedEpochMs = read.finishedEpochMs, startPage = read.startPage)
+        book.copy(status = BookStatus.FINISHED, createdEpochMs = read.createdEpochMs, finishedEpochMs = read.finishedEpochMs, startPage = read.startPage, endPage = read.endPage, skippedPages = read.skippedPages)
 
     /** Whether [book] was started again and nothing has been logged since, so that can still be taken back. */
     fun canUndo(book: Book, past: List<PastRead>, sessions: List<Session>, adjustments: List<Adjustment>): Boolean =

@@ -12,7 +12,10 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
+import app.readingclock.domain.PaceFrom
 import app.readingclock.domain.QuietRecord
+import app.readingclock.domain.TimeBasis
+import app.readingclock.domain.TimeSpan
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -21,6 +24,9 @@ import java.io.File
 private val Context.dataStore by preferencesDataStore(name = "app_prefs")
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
+
+/** The value called [name], or [otherwise] for one this version doesn't know. */
+internal inline fun <reified T : Enum<T>> named(name: String?, otherwise: T): T = enumValues<T>().firstOrNull { it.name == name } ?: otherwise
 
 data class Settings(
     val goalSeconds: Long = DEFAULT_GOAL_SECONDS,
@@ -45,6 +51,21 @@ data class Settings(
     val accentColor: String? = null,
     /** Do Not Disturb while the clock runs. What the user asked for; it also needs access on this phone. */
     val quietWhileReading: Boolean = false,
+    /** The pages the time left in a book goes by. */
+    val paceFrom: PaceFrom = PaceFrom.LAST_100,
+    /** Words a minute as typed by the user; null = not set. */
+    val readingSpeed: Int? = null,
+    /** Go by [readingSpeed] also when the app has worked one out. */
+    val ownReadingSpeed: Boolean = false,
+    /** What finish dates go by, for every book. */
+    val timeBasis: TimeBasis = TimeBasis.BOOK,
+    val timeSpan: TimeSpan = TimeSpan.FOUR_WEEKS,
+    /** For [TimeBasis.CUSTOM]; null = never set. */
+    val hoursAWeek: Int? = null,
+    /** Show in a book's graph where the usual speed leads. */
+    val showUsualSpeed: Boolean = false,
+    /** Pace through a book in words a minute, where its words are known, rather than pages an hour. */
+    val paceInWords: Boolean = false,
 ) {
     /** The goal to store for a new day: 0 when goals are off. */
     val effectiveGoalSeconds: Long get() = if (goalEnabled) goalSeconds else 0L
@@ -58,6 +79,8 @@ data class Settings(
         const val DEFAULT_STEP_SECONDS = 30L
         const val DEFAULT_TIME_LEFT_AFTER_MIN = 60
         const val MIN_TIME_LEFT_AFTER_MIN = 30
+        /** What can be picked for [hoursAWeek]. */
+        val HOURS_A_WEEK = 1..99
     }
 }
 
@@ -116,7 +139,16 @@ class AppPrefs(private val context: Context) {
         val accentSource = stringPreferencesKey("accent_source")
         val accentColor = stringPreferencesKey("accent_color")
         val quietWhileReading = booleanPreferencesKey("quiet_while_reading")
+        val paceFrom = stringPreferencesKey("pace_from")
+        val readingSpeed = intPreferencesKey("reading_speed")
+        val ownReadingSpeed = booleanPreferencesKey("own_reading_speed")
+        val timeBasis = stringPreferencesKey("time_basis")
+        val timeSpan = stringPreferencesKey("time_span")
+        val hoursAWeek = intPreferencesKey("hours_a_week")
+        val showUsualSpeed = booleanPreferencesKey("show_usual_speed")
+        val paceInWords = booleanPreferencesKey("pace_in_words")
         val pagesHintClosedDay = stringPreferencesKey("pages_hint_closed_day")
+        val speedTold = booleanPreferencesKey("speed_told")
         val isbnsWithoutPages = stringSetPreferencesKey("isbns_without_pages")
         val isbnsWithoutLanguage = stringSetPreferencesKey("isbns_without_language")
         val pageLookupRetryAt = longPreferencesKey("page_lookup_retry_at")
@@ -145,7 +177,23 @@ class AppPrefs(private val context: Context) {
         if (color == null) it.remove(Keys.accentColor) else it[Keys.accentColor] = color
     }
     suspend fun setQuietWhileReading(value: Boolean) = edit { it[Keys.quietWhileReading] = value }
+    suspend fun setPaceFrom(value: PaceFrom) = edit { it[Keys.paceFrom] = value.name }
+    suspend fun setReadingSpeed(wordsPerMinute: Int?, own: Boolean) = edit {
+        if (wordsPerMinute == null) it.remove(Keys.readingSpeed) else it[Keys.readingSpeed] = wordsPerMinute
+        it[Keys.ownReadingSpeed] = own
+    }
+    suspend fun setShowUsualSpeed(on: Boolean) = edit { it[Keys.showUsualSpeed] = on }
+    suspend fun setPaceInWords(on: Boolean) = edit { it[Keys.paceInWords] = on }
+    suspend fun setReadingTime(basis: TimeBasis, span: TimeSpan, hoursAWeek: Int?) = edit {
+        it[Keys.timeBasis] = basis.name
+        it[Keys.timeSpan] = span.name
+        if (hoursAWeek == null) it.remove(Keys.hoursAWeek) else it[Keys.hoursAWeek] = hoursAWeek
+    }
     suspend fun setPagesHintClosedDay(dayKey: String) = edit { it[Keys.pagesHintClosedDay] = dayKey }
+
+    /** The message about the first worked-out reading speed is over. Not a setting, so not backed up. */
+    suspend fun speedTold(): Boolean = context.dataStore.data.first()[Keys.speedTold] ?: false
+    suspend fun setSpeedTold(told: Boolean) = edit { it[Keys.speedTold] = told }
 
     /** ISBNs Open Library has no page count for, and when a failed lookup may be tried again. Not settings, so not backed up. */
     suspend fun isbnsWithoutPages(): Set<String> = context.dataStore.data.first()[Keys.isbnsWithoutPages].orEmpty()
@@ -274,5 +322,13 @@ class AppPrefs(private val context: Context) {
         accentSource = AccentSource.entries.firstOrNull { it.name == this[Keys.accentSource] } ?: AccentSource.ORANGE,
         accentColor = this[Keys.accentColor],
         quietWhileReading = this[Keys.quietWhileReading] ?: false,
+        paceFrom = named(this[Keys.paceFrom], PaceFrom.LAST_100),
+        readingSpeed = this[Keys.readingSpeed],
+        ownReadingSpeed = this[Keys.ownReadingSpeed] ?: false,
+        timeBasis = named(this[Keys.timeBasis], TimeBasis.BOOK),
+        timeSpan = named(this[Keys.timeSpan], TimeSpan.FOUR_WEEKS),
+        hoursAWeek = this[Keys.hoursAWeek],
+        showUsualSpeed = this[Keys.showUsualSpeed] ?: false,
+        paceInWords = this[Keys.paceInWords] ?: false,
     )
 }

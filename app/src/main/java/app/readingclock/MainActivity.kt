@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -27,7 +28,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +38,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -47,21 +49,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import app.readingclock.data.Book
 import app.readingclock.data.ThemeMode
-import app.readingclock.ui.history.HistoryScreen
 import app.readingclock.ui.LocalHours24
+import app.readingclock.ui.SpeedMessageOnce
+import app.readingclock.ui.books.BookScreen
+import app.readingclock.ui.books.BookSheet
+import app.readingclock.ui.books.BookSheets
+import app.readingclock.ui.books.BookTables
+import app.readingclock.ui.books.BooksScreen
+import app.readingclock.ui.history.HistoryScreen
+import app.readingclock.ui.history.rememberHistoryData
 import app.readingclock.ui.openGoodreads
+import app.readingclock.ui.settings.SettingsPlace
 import app.readingclock.ui.settings.SettingsScreen
-import app.readingclock.ui.stats.StatsScreen
 import app.readingclock.ui.theme.ReadingClockTheme
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.isDarkTheme
 import app.readingclock.ui.theme.tokens
 import app.readingclock.ui.today.TodayScreen
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * The app's only activity: Today, History, Stats and Settings behind a bottom bar.
+ * The app's only activity: Today, Books, History and Settings behind a bottom bar.
  *
  * The widget's book strip opens it with [EXTRA_OPEN] = [OPEN_ROLODEX], which shows Today with the
  * Rolodex in view (or the Add Book sheet when there are no books yet).
@@ -147,8 +159,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val label: String, val icon: Int) {
     TODAY("Today", R.drawable.app_ic_nav_today),
+    BOOKS("Books", R.drawable.app_ic_nav_books),
     HISTORY("History", R.drawable.app_ic_nav_history),
-    STATS("Stats", R.drawable.app_ic_nav_stats),
     SETTINGS("Settings", R.drawable.app_ic_nav_settings),
 }
 
@@ -156,12 +168,26 @@ private enum class Tab(val label: String, val icon: Int) {
 private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodexHandled: () -> Unit, tabRequest: Int, settingsPending: Boolean, onSettingsHandled: () -> Unit) {
     val t = tokens
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
-    var settingsAtData by rememberSaveable { mutableStateOf(false) }
+    var settingsAt by rememberSaveable { mutableStateOf(SettingsPlace.TOP) }
+    /** Stats is open in History. */
+    var stats by rememberSaveable { mutableStateOf(false) }
+    /** The book whose page is open, over the tab it was opened from. */
+    var book by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Keeps the place in the list under an open book.
+    val underBook = rememberSaveableStateHolder()
+    val openTab: (Tab) -> Unit = {
+        if (it != tab) underBook.removeState(tab)
+        book = null
+        stats = false
+        tab = it
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // A message with an action stays up longer; a newer message replaces it instead of waiting.
-    val clearLinkMessage = { snackbar.currentSnackbarData?.let { if (it.visuals.actionLabel != null) it.dismiss() } }
+    // The one about the reading speed comes only once, so others wait for it.
+    var speedMessage by remember { mutableStateOf<String?>(null) }
+    val clearLinkMessage = { snackbar.currentSnackbarData?.let { if (it.visuals.actionLabel != null && it.visuals.message != speedMessage) it.dismiss() } }
     val showMessage: (String) -> Unit = { msg ->
         clearLinkMessage()
         scope.launch { snackbar.showSnackbar(msg) }
@@ -178,15 +204,51 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
         }
     }
 
-    LaunchedEffect(tabRequest) { if (tabRequest > 1) tab = Tab.TODAY }
+    /** Finishing a book from the message below, over whatever is on the screen. */
+    var finishing by remember { mutableStateOf<BookSheet?>(null) }
+    val offerFinish: (Book) -> Unit = { ended ->
+        clearLinkMessage()
+        scope.launch {
+            val result = snackbar.showSnackbar("You're at the end of ${ended.title}", "Finish book", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) finishing = BookSheet.Finish(ended.id)
+        }
+    }
+    finishing?.let { open ->
+        rememberHistoryData(app)?.let { data ->
+            BookSheets(
+                app, open, BookTables(data.books, data.reads, data.sessions, data.adjustments, data.settings.resetHour, data.now),
+                { finishing = it }, showMessage, showLinkMessage, openLink, offerFinish,
+            )
+        }
+    }
+
+    SpeedMessageOnce(app) { speed, onVisible ->
+        coroutineScope {
+            val text = "Your reading speed: $speed words a minute"
+            // Another message may still be there; this one then waits for its turn.
+            speedMessage = text
+            val watch = launch {
+                snapshotFlow { snackbar.currentSnackbarData?.visuals?.message }.first { it == text }
+                onVisible()
+            }
+            val result = snackbar.showSnackbar(text, "Change", duration = SnackbarDuration.Long)
+            watch.cancel()
+            if (result == SnackbarResult.ActionPerformed) {
+                settingsAt = SettingsPlace.READING_SPEED
+                openTab(Tab.SETTINGS)
+            }
+        }
+    }
+
+    LaunchedEffect(tabRequest) { if (tabRequest > 1) openTab(Tab.TODAY) }
     LaunchedEffect(settingsPending) {
         if (settingsPending) {
-            settingsAtData = false
-            tab = Tab.SETTINGS
+            settingsAt = SettingsPlace.TOP
+            openTab(Tab.SETTINGS)
             onSettingsHandled()
         }
     }
-    BackHandler(enabled = tab != Tab.TODAY) { tab = Tab.TODAY }
+    BackHandler(enabled = tab != Tab.TODAY) { openTab(Tab.TODAY) }
 
     Scaffold(
         containerColor = t.surface,
@@ -197,7 +259,11 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
                 Tab.entries.forEach { item ->
                     NavigationBarItem(
                         selected = tab == item,
-                        onClick = { settingsAtData = false; tab = item },
+                        onClick = {
+                            // Also on the tab already open, which goes back to its first page.
+                            settingsAt = SettingsPlace.TOP
+                            openTab(item)
+                        },
                         icon = { Icon(painterResource(item.icon), contentDescription = null) },
                         label = {
                             // Four labels side by side: larger than this, "Settings" no longer fits.
@@ -219,14 +285,19 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
         },
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
-        when (tab) {
-            Tab.TODAY -> TodayScreen(
-                app, rolodexPending, onRolodexHandled, showMessage, showLinkMessage, openLink,
-                openBackupSettings = { settingsAtData = true; tab = Tab.SETTINGS }, modifier,
-            )
-            Tab.HISTORY -> HistoryScreen(app, modifier)
-            Tab.STATS -> StatsScreen(app, showMessage, modifier)
-            Tab.SETTINGS -> SettingsScreen(app, showMessage, modifier, startAtData = settingsAtData)
+        book?.let {
+            BookScreen(app, it, onBack = { book = null }, showMessage, showLinkMessage, openLink, offerFinish, modifier)
+        } ?: underBook.SaveableStateProvider(tab) {
+            when (tab) {
+                Tab.TODAY -> TodayScreen(
+                    app, rolodexPending, onRolodexHandled, showMessage, showLinkMessage, openLink, offerFinish,
+                    openBackupSettings = { settingsAt = SettingsPlace.DATA; openTab(Tab.SETTINGS) },
+                    onBook = { book = it }, modifier,
+                )
+                Tab.BOOKS -> BooksScreen(app, { book = it }, showMessage, showLinkMessage, openLink, modifier)
+                Tab.HISTORY -> HistoryScreen(app, stats, { stats = it }, showMessage, modifier)
+                Tab.SETTINGS -> SettingsScreen(app, showMessage, modifier, startAt = settingsAt)
+            }
         }
     }
 }

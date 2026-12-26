@@ -1,6 +1,7 @@
 package app.readingclock.ui.share
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,7 +53,6 @@ import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -70,11 +70,13 @@ fun ShareButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 private data class Choice(val dark: Boolean, val timed: Boolean, val signed: Boolean)
 
-private class Drawn(val bitmap: Bitmap, val choice: Choice)
+/** The covers there are so far. [all] once no more will come. */
+private class Covers(val here: Map<String, Bitmap>, val all: Boolean)
 
-/** How often, and how long apart, covers that aren't here are looked for again: they may be loading. */
-private const val COVER_TRIES = 6
-private const val COVER_WAIT_MS = 500L
+private class Drawn(val bitmap: Bitmap, val choice: Choice, val covers: Covers)
+
+/** While covers come in, the picture is drawn again at most this often. */
+private const val REDRAW_MS = 700L
 
 /**
  * [picture] as it will be sent, with the few things to choose about it. Nothing leaves the phone until
@@ -95,31 +97,33 @@ fun ShareSheet(picture: SharePicture, onDismiss: () -> Unit) {
     val accent = remember { app.accents.last }
 
     val painter = remember { PicturePainter(app) }
-    var covers by remember { mutableStateOf<Map<String, Bitmap>?>(null) }
+    var covers by remember { mutableStateOf<Covers?>(null) }
     var drawn by remember { mutableStateOf<Drawn?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
 
     LaunchedEffect(picture) {
         withContext(Dispatchers.Default) {
-            val wanted = painter.coversWanted(picture)
-            var found = painter.covers(picture)
-            covers = found
-            // Drawn without them meanwhile, and again when more have arrived.
-            repeat(COVER_TRIES) {
-                if (found.size >= wanted) return@withContext
-                delay(COVER_WAIT_MS)
-                val now = painter.covers(picture, found)
-                if (now.size > found.size) covers = now
-                found = now
+            val here = painter.covers(picture)
+            // At once with what is on the phone, and again as the others come.
+            covers = Covers(here, all = painter.missing(picture, here) == 0)
+            if (covers?.all == true) return@withContext
+            var last = SystemClock.elapsedRealtime()
+            val found = painter.fetchMissing(picture, here) { some ->
+                val now = SystemClock.elapsedRealtime()
+                if (now - last >= REDRAW_MS) {
+                    last = now
+                    covers = Covers(some, all = false)
+                }
             }
+            covers = Covers(found, all = true)
         }
     }
     LaunchedEffect(picture, choice, covers) {
         val ready = covers ?: return@LaunchedEffect
         try {
             val colours = (if (dark) DarkTokens else LightTokens).with(accent)
-            drawn = Drawn(withContext(Dispatchers.Default) { painter.draw(shown, colours, signed, ready) }, choice)
+            drawn = Drawn(withContext(Dispatchers.Default) { painter.draw(shown, colours, signed, ready.here) }, choice, ready)
             error = null
         } catch (e: CancellationException) {
             throw e
@@ -151,9 +155,9 @@ fun ShareSheet(picture: SharePicture, onDismiss: () -> Unit) {
                 SwitchRow("Show the app's name", null, signed, horizontalPadding = 0.dp) { signed = it }
                 error?.let { Text(it, style = Type.caption, color = t.inkSecondary) }
             }
-            // Never one that isn't what was chosen, just after a change.
-            val current = drawn?.takeIf { it.choice == choice }
-            SheetButtons(onDelete = null, saveLabel = "Share", saveEnabled = current != null && !sending) {
+            // Never one that isn't what was chosen, just after a change, or that waits for covers.
+            val current = drawn?.takeIf { it.choice == choice && it.covers === covers && it.covers.all }
+            SheetButtons(onDelete = null, saveLabel = if (covers?.all == false) "Loading covers…" else "Share", saveEnabled = current != null && !sending) {
                 val bitmap = current?.bitmap ?: return@SheetButtons
                 sending = true
                 scope.launch {

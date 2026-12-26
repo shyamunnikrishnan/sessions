@@ -1,7 +1,11 @@
 package app.readingclock.data
 
 import app.readingclock.domain.AccentSource
+import app.readingclock.domain.PaceFrom
+import app.readingclock.domain.ReadingSpeed
 import app.readingclock.domain.Rgb
+import app.readingclock.domain.TimeBasis
+import app.readingclock.domain.TimeSpan
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -40,8 +44,9 @@ object BackupFormat {
     /**
      * 2: reading again. An older app would add all reads of a book into one and lose their dates.
      * 3: the language of a book. An older app would drop it, also what the user picked, and say nothing.
+     * 4: the words in a book and which pages are read. An older app would drop what the user typed, and say nothing.
      */
-    const val VERSION = 3
+    const val VERSION = 4
     const val COVER_DIR = "covers/"
     /** From before the app was renamed (1.0). Every backup carries it, so it never changes. */
     private const val NAME = "reading-clock-backup"
@@ -86,7 +91,15 @@ object BackupFormat {
                 .put("time_left_enabled", data.settings.timeLeftEnabled)
                 .put("accent", data.settings.accentSource.name)
                 .putNullable("accent_color", data.settings.accentColor)
-                .put("quiet_while_reading", data.settings.quietWhileReading),
+                .put("quiet_while_reading", data.settings.quietWhileReading)
+                .put("pace_from", data.settings.paceFrom.name)
+                .putNullable("reading_speed", data.settings.readingSpeed)
+                .put("own_reading_speed", data.settings.ownReadingSpeed)
+                .put("time_basis", data.settings.timeBasis.name)
+                .put("show_usual_speed", data.settings.showUsualSpeed)
+                .put("pace_in_words", data.settings.paceInWords)
+                .put("time_span", data.settings.timeSpan.name)
+                .putNullable("hours_a_week", data.settings.hoursAWeek),
         )
         .put(
             "books",
@@ -104,6 +117,10 @@ object BackupFormat {
                     .putNullable("total_pages", it.totalPages)
                     .putNullable("start_page", it.startPage)
                     .putNullable("language", it.language)
+                    .putNullable("word_count", it.wordCount)
+                    .putNullable("end_page", it.endPage)
+                    .putNullable("skipped_pages", it.skippedPages)
+                    .put("words_of_part", it.wordsOfPart)
             },
         )
         .put(
@@ -115,6 +132,8 @@ object BackupFormat {
                     .put("created_epoch_ms", it.createdEpochMs)
                     .putNullable("finished_epoch_ms", it.finishedEpochMs)
                     .putNullable("start_page", it.startPage)
+                    .putNullable("end_page", it.endPage)
+                    .putNullable("skipped_pages", it.skippedPages)
             },
         )
         .put(
@@ -179,6 +198,10 @@ object BackupFormat {
                 totalPages = it.intOrNull("total_pages"),
                 startPage = it.intOrNull("start_page"),
                 language = it.textOrNull("language"),
+                wordCount = it.intOrNull("word_count"),
+                endPage = it.intOrNull("end_page"),
+                skippedPages = it.textOrNull("skipped_pages"),
+                wordsOfPart = !it.isNull("words_of_part") && it.getBoolean("words_of_part"),
             )
         }
         val bookIds = checkIds(books.map { it.id })
@@ -192,6 +215,8 @@ object BackupFormat {
                 createdEpochMs = it.getLong("created_epoch_ms"),
                 finishedEpochMs = it.longOrNull("finished_epoch_ms"),
                 startPage = it.intOrNull("start_page"),
+                endPage = it.intOrNull("end_page"),
+                skippedPages = it.textOrNull("skipped_pages"),
             )
         }
         checkIds(reads.map { it.id })
@@ -252,6 +277,15 @@ object BackupFormat {
             accentColor = Rgb.parse(s.textOrNull("accent_color"))?.let(Rgb::hex),
             // Not in backups made before 1.2.
             quietWhileReading = !s.isNull("quiet_while_reading") && s.getBoolean("quiet_while_reading"),
+            // Not in backups made before 1.4.
+            paceFrom = named(s.textOrNull("pace_from"), PaceFrom.LAST_100),
+            readingSpeed = s.intOrNull("reading_speed")?.takeIf { it in ReadingSpeed.PLAUSIBLE },
+            ownReadingSpeed = !s.isNull("own_reading_speed") && s.getBoolean("own_reading_speed"),
+            timeBasis = named(s.textOrNull("time_basis"), TimeBasis.BOOK),
+            showUsualSpeed = !s.isNull("show_usual_speed") && s.getBoolean("show_usual_speed"),
+            paceInWords = !s.isNull("pace_in_words") && s.getBoolean("pace_in_words"),
+            timeSpan = named(s.textOrNull("time_span"), TimeSpan.FOUR_WEEKS),
+            hoursAWeek = s.intOrNull("hours_a_week")?.takeIf { it in Settings.HOURS_A_WEEK },
         )
         check(settings.goalSeconds >= 0 && settings.resetHour in 0..23 && settings.stepSeconds > 0)
         check(settings.activeBookId == null || settings.activeBookId in bookIds)

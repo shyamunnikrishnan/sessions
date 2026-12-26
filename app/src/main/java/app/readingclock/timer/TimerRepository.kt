@@ -10,6 +10,7 @@ import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.GoalDays
+import app.readingclock.domain.PageRange
 import app.readingclock.domain.Reads
 import app.readingclock.domain.TimerSnapshot
 import androidx.room.withTransaction
@@ -313,6 +314,13 @@ class TimerRepository(
                 finishedEpochMs = if (status == app.readingclock.data.BookStatus.FINISHED) now() else book.finishedEpochMs,
             ),
         )
+        if (prefs.current().activeBookId == bookId) prefs.setActiveBookId(null)
+    }
+
+    /** Marks a book being read as finished, with the pages that were read, if they were asked for. Nothing when it isn't being read any more. */
+    suspend fun finishBook(bookId: Long, range: PageRange?) = mutex.withLock {
+        val book = db.books().get(bookId)?.takeIf { it.status == BookStatus.READING } ?: return@withLock
+        db.books().update((range?.on(book) ?: book).copy(status = BookStatus.FINISHED, finishedEpochMs = now()))
         if (prefs.current().activeBookId == bookId) prefs.setActiveBookId(null)
     }
 

@@ -1,4 +1,17 @@
+<!-- A calendar whose front page is lifted off the next one. The pages and the room round the pins are left open, since the icon is tinted. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M5,9.2h3V19H5zM10.6,5h2.8v14h-2.8zM16.2,13H19v6h-2.8z" />
+    <!-- The solid top, with a notch for each pin. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M4,6.3Q4,3.9 6.4,3.9H6.75V5.6A1.65,1.65 0 0 0 10.05,5.6V3.9H15.35V5.6A1.65,1.65 0 0 0 18.65,5.6V3.9H20Q22.45,3.9 22.45,6.3V9H4.6L4,8.68z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:pathData="M8.4,2.5V5.6M17,2.5V5.6" />
+    <!-- The front page and its dates. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round"
+        android:pathData="M4.8,8.6H21.2L19.18,17.3Q18.8,19 17.1,19H3.6Q2,19 2.4,17.4z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M10.85,10.9h2.8L13.19,12.9h-2.8zM15.25,10.9h2.8L17.59,12.9h-2.8zM5.64,14.4h2.8L7.98,16.4h-2.8zM10.04,14.4h2.8L12.38,16.4h-2.8zM14.44,14.4h2.8L16.78,16.4h-2.8z" />
+    <!-- As much of the page behind as shows. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:pathData="M21.7,8.9V20Q21.7,21.7 20,21.7H6.4Q4.7,21.7 4.7,20V19" />
+    <!-- Closes the narrow end of the gap between the two pages. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M20.9,12.5H21.2V15.3H20.95A0.24,0.24 0 0 0 20.47,15.05L20.2,15.3z" />
 </vector>

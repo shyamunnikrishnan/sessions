@@ -1,6 +1,9 @@
 package app.readingclock.data
 
 import app.readingclock.domain.AccentSource
+import app.readingclock.domain.PaceFrom
+import app.readingclock.domain.TimeBasis
+import app.readingclock.domain.TimeSpan
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -28,9 +31,11 @@ class BackupTest {
             timeLeftAfterMinutes = 95, timeLeftEnabled = false,
             accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
             quietWhileReading = true,
+            paceFrom = PaceFrom.LAST_200, readingSpeed = 260, ownReadingSpeed = true,
+            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, hoursAWeek = 9, showUsualSpeed = true, paceInWords = true,
         ),
         books = listOf(
-            Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de"),
+            Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de", 400_000, endPage = 740, skippedPages = "120-164,200-210", wordsOfPart = true),
             Book(9, "Emma", "", "https://covers.openlibrary.org/b/id/1-M.jpg", "#123456", null, BookStatus.FINISHED, 2000, 3000),
             Book(12, "No cover", spineColor = "#000000", status = BookStatus.ARCHIVED, createdEpochMs = 5),
         ),
@@ -41,14 +46,23 @@ class BackupTest {
         ),
         adjustments = listOf(Adjustment(2, "2026-12-21", 9, -30, 50_000), Adjustment(5, "2026-12-21", null, 60, 60_000), Adjustment(6, "2025-01-02", 7, 90, 1_500, readId = 4)),
         goals = listOf(DailyGoal("2026-12-20", 7200), DailyGoal("2026-12-21", 0)),
-        reads = listOf(PastRead(4, 7, 900, 5_000, 20), PastRead(6, 9, 800)),
+        reads = listOf(PastRead(4, 7, 900, 5_000, 20, endPage = 730, skippedPages = "15-18"), PastRead(6, 9, 800)),
     )
 
     private fun JSONObject.withoutLanguages() = getJSONArray("books").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("language") } }
 
+    private fun JSONObject.withoutWords() = getJSONArray("books").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("word_count") } }
+
+    private fun JSONObject.withoutRanges() {
+        getJSONArray("books").let { rows -> repeat(rows.length()) { i -> rows.getJSONObject(i).apply { remove("end_page"); remove("skipped_pages"); remove("words_of_part") } } }
+        optJSONArray("past_reads")?.let { rows -> repeat(rows.length()) { rows.getJSONObject(it).apply { remove("end_page"); remove("skipped_pages") } } }
+    }
+
     /** The file as 0.7 to 0.11 wrote it. */
     private fun version1(): String = edited {
         put("version", 1)
+        withoutWords()
+        withoutRanges()
         withoutLanguages()
         remove("past_reads")
         for (table in listOf("sessions", "adjustments")) getJSONArray(table).let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("read_id") } }
@@ -96,21 +110,60 @@ class BackupTest {
     @Test fun backupsFromBeforeReadingAgainHaveOneReadPerBook() {
         val old = BackupFormat.decode(version1())
         assertEquals(
-            data.copy(books = data.books.map { it.copy(language = null) }, reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
+            data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
             old,
         )
     }
 
     /** An app that knows only version 1 must refuse this file rather than add the reads together. */
     @Test fun readsRaiseTheVersion() {
-        assertEquals(3, JSONObject(BackupFormat.encode(data)).getInt("version"))
+        assertEquals(4, JSONObject(BackupFormat.encode(data)).getInt("version"))
         assertTrue(BackupFormat.encode(data) != BackupFormat.encode(data.copy(reads = data.reads.map { it.copy(finishedEpochMs = 1) })))
     }
 
     /** The file as 0.12 and 1.0 wrote it. */
     @Test fun backupsFromBeforeLanguagesKeepEverythingElse() {
-        val old = BackupFormat.decode(edited { put("version", 2); withoutLanguages() })
-        assertEquals(data.copy(books = data.books.map { it.copy(language = null) }), old)
+        val old = BackupFormat.decode(edited { put("version", 2); withoutLanguages(); withoutWords(); withoutRanges() })
+        assertEquals(data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = data.reads.map { it.copy(endPage = null, skippedPages = null) }), old)
+    }
+
+    /** The file as 1.1 to 1.3 wrote it. */
+    @Test fun backupsFromBeforeWordCountsKeepEverythingElse() {
+        val old = BackupFormat.decode(
+            edited {
+                put("version", 3)
+                withoutWords()
+                withoutRanges()
+                getJSONObject("settings").apply { listOf("pace_from", "reading_speed", "own_reading_speed", "time_basis", "time_span", "hours_a_week", "show_usual_speed", "pace_in_words").forEach(::remove) }
+            },
+        )
+        val d = Settings()
+        assertEquals(
+            data.copy(
+                books = data.books.map { it.copy(wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) },
+                reads = data.reads.map { it.copy(endPage = null, skippedPages = null) },
+                settings = data.settings.copy(
+                    paceFrom = d.paceFrom, readingSpeed = null, ownReadingSpeed = false,
+                    timeBasis = d.timeBasis, timeSpan = d.timeSpan, hoursAWeek = null, showUsualSpeed = false, paceInWords = false,
+                ),
+            ),
+            old,
+        )
+        assertEquals(PaceFrom.LAST_100, old.settings.paceFrom)
+    }
+
+    /** The file as a test version before 1.4 wrote it: format 4, but no page ranges yet. */
+    @Test fun backupsFromBeforePageRangesKeepEverythingElse() {
+        val old = BackupFormat.decode(edited { withoutRanges() })
+        assertEquals(data.copy(books = data.books.map { it.copy(endPage = null, skippedPages = null, wordsOfPart = false) }, reads = data.reads.map { it.copy(endPage = null, skippedPages = null) }), old)
+        assertEquals(400_000, old.books.first().wordCount)
+    }
+
+    @Test fun choicesThisVersionDoesNotKnowFallBack() {
+        val s = BackupFormat.decode(
+            edited { getJSONObject("settings").put("pace_from", "LAST_7").put("time_basis", "MOON").put("time_span", "").put("hours_a_week", 500).put("reading_speed", 0) },
+        ).settings
+        assertEquals(listOf(PaceFrom.LAST_100, TimeBasis.BOOK, TimeSpan.FOUR_WEEKS, null, null), listOf(s.paceFrom, s.timeBasis, s.timeSpan, s.hoursAWeek, s.readingSpeed))
     }
 
     /** Empty = cleared by the user; as null it would be looked up again after a restore. */
@@ -229,8 +282,13 @@ class BackupTest {
         // Every cut inside the entries; the zip's own index after them holds none of our data.
         val index = good.size - 200
         for (n in 0 until index step 7) assertThrows(BackupException::class.java) { read(good.copyOf(n)) }
-        val flipped = good.copyOf().also { it[good.size / 2] = (it[good.size / 2] + 1).toByte() }
-        rejects(damaged) { read(flipped) }
+        // A changed byte is noticed, or was one that makes no difference, such as a date in the zip.
+        val changed = (0 until index step 5).map { i -> good.copyOf().also { it[i] = (it[i] + 1).toByte() } }
+        val accepted = changed.mapNotNull { bytes ->
+            try { read(bytes) } catch (e: BackupException) { null }
+        }
+        accepted.forEach { assertEquals(data, it) }
+        assertTrue("${accepted.size} of ${changed.size}", accepted.size < changed.size / 10)
     }
 
     @Test fun pathTricksWriteNothingOutside() {

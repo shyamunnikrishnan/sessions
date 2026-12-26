@@ -1,0 +1,16 @@
+<!-- Three books in a stack. The page blocks and the gaps between the spines are left open, since the icon is tinted. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- The top cover. -->
+    <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.45" android:strokeLineJoin="round"
+        android:pathData="M2.8,5.3L11,3.2L20.8,5.1L12.6,7.3z" />
+    <!-- The spines, from the top. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M2.25,4.83Q0.43,7.01 1.42,9.18L13.33,11.61V6.9zM2.76,10.37L13.33,12.53H14.42V16.9L12.9,17.14V16.22L2.64,14.12Q1.66,12.24 2.76,10.37zM1.78,14.87L12.9,17.14H13.33V21.2L12.46,22.11L2.65,20.11Q2.38,20.05 2.25,19.87Q0.17,17.37 1.78,14.87z" />
+    <!-- The covers between two books, and the lowest one. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M13.33,11.05L21.45,8.87A0.87,0.87 0 0 1 21.9,10.55L14.42,12.56V13H13.33zM12.9,15.87L21.45,13.57A0.87,0.87 0 0 1 21.9,15.25L13.33,17.55H12.9z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.45" android:strokeLineCap="round" android:pathData="M12.6,21.4L20.8,19.2" />
+    <!-- The far edges of the pages. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.45" android:pathData="M19.6,5.4V10M20.7,9.8V14.6M19.6,14.6V19.5" />
+</vector>

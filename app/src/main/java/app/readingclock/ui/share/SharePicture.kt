@@ -93,7 +93,9 @@ sealed interface SharePicture {
                 // Of a book read in one day the date says it already.
                 if (s.firstDay == s.lastDay) null else PictureFact(plural(s.days, "Day read", "Days read"), number(s.days)),
                 // Not the sessions: that word is also the app's name, just under the figures.
-                pages?.let { PictureFact(plural(it, "Page", "Pages"), number(it)) },
+                // The length of the book would claim too much for a read of only a part.
+                s.pagesOfPart?.let { PictureFact(plural(it, "Page read", "Pages read"), number(it)) }
+                    ?: pages?.let { PictureFact(plural(it, "Page", "Pages"), number(it)) },
             )
             val author = book.author.trim()
             return OfBook(

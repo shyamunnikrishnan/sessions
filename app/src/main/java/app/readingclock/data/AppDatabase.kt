@@ -10,11 +10,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Book::class, Session::class, Adjustment::class, DailyGoal::class, PastRead::class],
-    version = 4,
+    version = 6,
     exportSchema = true,
     // 2: page progress (books.total_pages, books.start_page, sessions.end_page).
     // 3: reading again (past_reads, sessions.read_id, adjustments.read_id), see MIGRATION_2_3.
     // 4: the language of a book (books.language).
+    // 5: the words in a book (books.word_count).
+    // 6: the last page read and the pages skipped (end_page and skipped_pages on books and past_reads), and
+    //    what the words cover (books.words_of_part).
     autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,7 +56,28 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = SQL_3_4.forEach(db::execSQL)
         }
 
+        /** Only adds a column, empty for every book already here. */
+        val SQL_4_5 = listOf("ALTER TABLE `books` ADD COLUMN `word_count` INTEGER")
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) = SQL_4_5.forEach(db::execSQL)
+        }
+
+        /** Only adds columns, empty for every book and read already here, whose word counts are of the whole book. */
+        val SQL_5_6 = listOf(
+            "ALTER TABLE `books` ADD COLUMN `end_page` INTEGER",
+            "ALTER TABLE `books` ADD COLUMN `skipped_pages` TEXT",
+            "ALTER TABLE `books` ADD COLUMN `words_of_part` INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE `past_reads` ADD COLUMN `end_page` INTEGER",
+            "ALTER TABLE `past_reads` ADD COLUMN `skipped_pages` TEXT",
+        )
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) = SQL_5_6.forEach(db::execSQL)
+        }
+
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "reading_clock.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "reading_clock.db")
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
     }
 }

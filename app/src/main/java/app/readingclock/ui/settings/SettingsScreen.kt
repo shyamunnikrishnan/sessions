@@ -6,7 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,32 +15,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -58,11 +59,15 @@ import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
 import app.readingclock.domain.Durations
 import app.readingclock.domain.GoodreadsImport
+import app.readingclock.domain.PaceFrom
 import app.readingclock.domain.QuietStatus
+import app.readingclock.domain.ReadingSpeed
 import app.readingclock.domain.Rgb
-import app.readingclock.timer.ReadingNotification
+import app.readingclock.ui.ChoiceRow
 import app.readingclock.ui.ColourChoices
+import app.readingclock.ui.DropMenu
 import app.readingclock.ui.Hairline
+import app.readingclock.ui.LinkRow
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.SwitchRow
 import app.readingclock.ui.TextAction
@@ -77,12 +82,13 @@ import app.readingclock.ui.sheets.SheetTitle
 import app.readingclock.ui.sheets.clockChange
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import app.readingclock.ui.workedOutSpeed
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private const val MIN_GOAL_MIN = 30
 private const val MAX_GOAL_MIN = 240
@@ -91,23 +97,31 @@ private const val GOAL_STEP_MIN = 15
 /** Rows have less room above and below their text than a [Group] has. This makes up for it next to a line. */
 private val ROW_EDGE = 6.dp
 
-/** Index of the Data section, the last item in the list. */
-private const val DATA_INDEX = 7
+/** Where Settings can be opened: at its beginning, or at the section in place [index] of the list. */
+enum class SettingsPlace(internal val index: Int) { TOP(0), READING_SPEED(6), DATA(7) }
 
 /**
  * Settings:
  * no goal chime, no long-session check-in, no Quick Settings tile. Backup and restore came with the 0.7 plan.
  *
- * [startAtData] opens it at the Data section, for the backup message on Today.
+ * [startAt] is for messages that lead here: about a backup, and about the reading speed.
  */
 @Composable
-fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: Modifier = Modifier, startAtData: Boolean = false) {
+fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: Modifier = Modifier, startAt: SettingsPlace = SettingsPlace.TOP) {
     val t = tokens
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by app.prefs.settings.collectAsState(initial = null)
     val autoBackup by app.prefs.autoBackup.collectAsState(initial = null)
-    val listState = rememberLazyListState(if (startAtData) DATA_INDEX else 0)
+    val listState = rememberLazyListState(startAt.index)
+    val speedRow = remember { BringIntoViewRequester() }
+    LaunchedEffect(startAt, settings != null && autoBackup != null) {
+        if (startAt != SettingsPlace.READING_SPEED || settings == null || autoBackup == null) return@LaunchedEffect
+        // Also when Settings was open already. The row is a few below the start of its section.
+        listState.scrollToItem(startAt.index)
+        withFrameNanos {}
+        speedRow.bringIntoView()
+    }
     val st = settings ?: return
     val auto = autoBackup ?: return
 
@@ -145,6 +159,17 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
         st.timeLeftAfterMinutes,
         onSave = { app.appScope.launch { app.prefs.setTimeLeftAfterMinutes(it); app.timerEffects.refresh() } },
         onDismiss = { editingTimeLeft = false },
+    )
+
+    /** Null until it is worked out, and while there are too few books to do so. */
+    val workedOut by remember { workedOutSpeed(app) }.collectAsState(initial = null)
+    var editingSpeed by remember { mutableStateOf(false) }
+    fun setSpeed(typed: Int?, own: Boolean) = app.appScope.launch { app.prefs.setReadingSpeed(typed, own) }
+    if (editingSpeed) SpeedSheet(
+        st.readingSpeed, standIn = workedOut == null,
+        // Typed while there was nothing else, it stays a stand-in for the figure from the books.
+        onSave = { setSpeed(it, own = workedOut != null) },
+        onDismiss = { editingSpeed = false },
     )
 
     fun setQuiet(on: Boolean) {
@@ -356,6 +381,31 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                 caption = "Needs the total pages and the page you're on",
                 value = Durations.short(st.timeLeftAfterMinutes * 60L),
             ) { editingTimeLeft = true }
+            Group("Pace from", value = st.paceFrom.pages?.let { "Last $it pages" } ?: "All pages", bottom = 8.dp) {
+                Segmented(
+                    PaceFrom.entries.map { it to (it.pages?.toString() ?: "All") },
+                    st.paceFrom,
+                    { from -> scope.launch { app.prefs.setPaceFrom(from); app.timerEffects.refresh() } },
+                    Modifier.fillMaxWidth(),
+                )
+            }
+            val fromBooks = workedOut?.let { "From your books · ${it.wordsPerMinute}" }
+            Box(Modifier.bringIntoViewRequester(speedRow)) {
+                if (fromBooks == null) LinkRow("Reading speed", "Words a minute", st.readingSpeed?.toString() ?: "Not set") { editingSpeed = true }
+                else {
+                    val mine = "My own" + st.readingSpeed?.let { " · $it" }.orEmpty()
+                    val own = st.ownReadingSpeed && st.readingSpeed != null
+                    var choosing by remember { mutableStateOf(false) }
+                    LinkRow(
+                        "Reading speed", "Words a minute", if (own) mine else fromBooks,
+                        menu = {
+                            DropMenu(choosing, { choosing = false }, listOf(fromBooks, mine), chosen = if (own) 1 else 0) {
+                                if (it == 0) setSpeed(st.readingSpeed, own = false) else editingSpeed = true
+                            }
+                        },
+                    ) { choosing = true }
+                }
+            }
             Hairline(Modifier.padding(top = ROW_EDGE))
         }
 
@@ -436,22 +486,8 @@ private fun AccentChoice(st: Settings, onChange: (AccentSource, String?) -> Unit
 
     Text("Accent colour", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
     Column(Modifier.selectableGroup()) {
-        @Composable
-        fun choice(on: Boolean, title: String, caption: String, onClick: () -> Unit) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = on, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(title, style = Type.body, color = tokens.inkPrimary)
-                    Text(caption, style = Type.caption, color = tokens.inkSecondary)
-                }
-                // Its circle has a small margin of its own.
-                RadioButton(selected = on, onClick = null, modifier = Modifier.offset(x = 2.dp))
-            }
-        }
-        choice(followsBook, "From the book", "The spine colour you pick for it, or else its cover") { onChange(AccentSource.COVER, st.accentColor) }
-        choice(!followsBook, "One colour", "The same for every book") { if (followsBook) pick(color) }
+        ChoiceRow(followsBook, "From the book", "The spine colour you pick for it, or else its cover") { onChange(AccentSource.COVER, st.accentColor) }
+        ChoiceRow(!followsBook, "One colour", "The same for every book") { if (followsBook) pick(color) }
     }
     ColourChoices(
         Accent.choices, Accent.moreChoices, color, earlier = st.accentColor, active = !followsBook,
@@ -521,25 +557,6 @@ private fun Caption(text: String) {
     Text(text, style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(top = 8.dp))
 }
 
-@Composable
-private fun LinkRow(title: String, caption: String? = null, value: String? = null, onClick: () -> Unit) {
-    val t = tokens
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = if (caption == null) 56.dp else 64.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.body, color = t.inkPrimary)
-            if (caption != null) Text(caption, style = Type.caption, color = t.inkSecondary)
-        }
-        if (value != null) Text(value, style = Type.bodyBold, color = t.accent, modifier = Modifier.padding(start = 12.dp))
-    }
-}
-
 /** Any number of minutes from [Settings.MIN_TIME_LEFT_AFTER_MIN] up. */
 @Composable
 private fun TimeLeftSheet(minutes: Int, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
@@ -554,5 +571,31 @@ private fun TimeLeftSheet(minutes: Int, onSave: (Int) -> Unit, onDismiss: () -> 
             style = Type.caption, color = tokens.accent, modifier = Modifier.padding(top = 8.dp),
         )
         SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = ok) { onSave(value); onDismiss() }
+    }
+}
+
+/** The user's own words a minute. As a [standIn] until one is worked out it can also be taken away, with an empty field. */
+@Composable
+private fun SpeedSheet(speed: Int?, standIn: Boolean, onSave: (Int?) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(speed?.toString() ?: "") }
+    val typed = text.toIntOrNull()
+    val fits = typed == null || typed in ReadingSpeed.PLAUSIBLE
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AppSheet(onDismiss, scrolls = true) {
+        SheetTitle("Reading speed")
+        PageField("Words a minute", text, { text = it }, Modifier.focusRequester(focus), digits = 4)
+        if (!fits) Text(
+            "Between ${ReadingSpeed.PLAUSIBLE.first} and ${ReadingSpeed.PLAUSIBLE.last}",
+            style = Type.caption, color = tokens.accent, modifier = Modifier.padding(top = 8.dp),
+        )
+        if (standIn) Text(
+            "Used until two finished books with a word count give your real speed. You can switch back here.",
+            style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(top = 8.dp),
+        )
+        SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = fits && (standIn || typed != null)) {
+            onSave(typed)
+            onDismiss()
+        }
     }
 }

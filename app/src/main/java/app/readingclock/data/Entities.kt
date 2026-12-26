@@ -34,6 +34,14 @@ data class Book(
     @ColumnInfo(name = "start_page") val startPage: Int? = null,
     /** ISO 639 code such as "ml". Null = never set, empty = cleared by the user. Read it through Languages. */
     val language: String? = null,
+    /** Words in the book, typed in. Null = not set. Read it through WordCount. */
+    @ColumnInfo(name = "word_count") val wordCount: Int? = null,
+    /** The last page read, where the rest is skipped. Null = the last page of the book. Read it through EndPage. */
+    @ColumnInfo(name = "end_page") val endPage: Int? = null,
+    /** Stretches in between that aren't read, as "120-164,200-210". Null = none. Read them through SkippedPages. */
+    @ColumnInfo(name = "skipped_pages") val skippedPages: String? = null,
+    /** [wordCount] covers only the pages read, from [startPage] to [endPage] without [skippedPages], not the whole book. */
+    @ColumnInfo(name = "words_of_part", defaultValue = "0") val wordsOfPart: Boolean = false,
 )
 
 /**
@@ -61,6 +69,10 @@ data class PastRead(
     @ColumnInfo(name = "finished_epoch_ms") val finishedEpochMs: Long? = null,
     /** As [Book.startPage], for this read. */
     @ColumnInfo(name = "start_page") val startPage: Int? = null,
+    /** As [Book.endPage], for this read. */
+    @ColumnInfo(name = "end_page") val endPage: Int? = null,
+    /** As [Book.skippedPages], for this read. */
+    @ColumnInfo(name = "skipped_pages") val skippedPages: String? = null,
 )
 
 @Entity(

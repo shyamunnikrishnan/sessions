@@ -27,6 +27,7 @@ import app.readingclock.domain.CoverWall
 import app.readingclock.domain.FactRow
 import app.readingclock.domain.Rgb
 import app.readingclock.domain.SpineColors
+import app.readingclock.domain.loadWithin
 import app.readingclock.ui.theme.Tokens
 import kotlin.math.roundToInt
 
@@ -50,28 +51,38 @@ class PicturePainter(private val context: Context) {
         return Typeface.CustomFallbackBuilder(family).setSystemFallback(fallback).setStyle(FontStyle(weight, FontStyle.FONT_SLANT_UPRIGHT)).build()
     }
 
-    /**
-     * The covers [picture] needs, by address, each scaled down to about the size it is drawn at. Only the ones on
-     * the phone (see [CoverImages]), and one after the other, so that a long wall takes no more memory than a short one.
-     * What is in [known] isn't read again.
-     */
-    suspend fun covers(picture: SharePicture, known: Map<String, Bitmap> = emptyMap()): Map<String, Bitmap> {
+    /** The addresses of the covers [picture] shows, and the size to load them in: about what they are drawn at. */
+    private fun wanted(picture: SharePicture): Pair<List<String>, Int> {
         val (books, width) = when (picture) {
             is SharePicture.OfBook -> listOf(picture.book) to COVER_WIDTH
-            is SharePicture.OfPeriod -> wall(picture)?.let { shown(picture, it) to it.coverWidth } ?: return emptyMap()
+            is SharePicture.OfPeriod -> wall(picture)?.let { shown(picture, it) to it.coverWidth } ?: (emptyList<Book>() to 0)
         }
         // A little over the size, as a cover that isn't quite 2:3 is cropped to it.
-        val load = (width * 1.2f).roundToInt()
-        return books.mapNotNull { it.coverUrl }.distinct().mapNotNull { url ->
-            (known[url] ?: CoverImages.load(context, url, load, load * 3 / 2, enlarge = false))?.let { url to it }
-        }.toMap()
+        return books.mapNotNull { it.coverUrl }.distinct() to (width * 1.2f).roundToInt()
     }
 
-    /** How many different covers [picture] would show if all of them were on the phone. */
-    fun coversWanted(picture: SharePicture): Int = when (picture) {
-        is SharePicture.OfBook -> listOf(picture.book)
-        is SharePicture.OfPeriod -> wall(picture)?.let { shown(picture, it) }.orEmpty()
-    }.mapNotNull { it.coverUrl }.distinct().size
+    /**
+     * The covers of [picture] that are on the phone, by address, each scaled down. One after the other, so that a
+     * long wall takes no more memory than a short one.
+     */
+    suspend fun covers(picture: SharePicture): Map<String, Bitmap> {
+        val (urls, size) = wanted(picture)
+        return urls.mapNotNull { url -> CoverImages.load(context, url, size, size * 3 / 2, enlarge = false)?.let { url to it } }.toMap()
+    }
+
+    /** How many covers of [picture] aren't in [covers]. */
+    fun missing(picture: SharePicture, covers: Map<String, Bitmap>): Int = wanted(picture).first.count { it !in covers }
+
+    /**
+     * [covers] and those still missing, from the web. It takes no longer than [FETCH_MS]: what hasn't come by then,
+     * or can't be had, stays out. [onSome] gets them as they come.
+     */
+    suspend fun fetchMissing(picture: SharePicture, covers: Map<String, Bitmap>, onSome: (Map<String, Bitmap>) -> Unit): Map<String, Bitmap> {
+        val (urls, size) = wanted(picture)
+        return covers + loadWithin(urls.filter { it !in covers }, FETCH_MS, FETCH_AT_ONCE, { onSome(covers + it) }) { url ->
+            CoverImages.load(context, url, size, size * 3 / 2, enlarge = false, fetch = true)
+        }
+    }
 
     /** With [signed], the app's name in the corner. */
     fun draw(picture: SharePicture, colours: Tokens, signed: Boolean, covers: Map<String, Bitmap>): Bitmap {
@@ -297,6 +308,10 @@ class PicturePainter(private val context: Context) {
     }
 
     companion object {
+        /** The longest a picture waits for covers from the web, and how many come at once. */
+        private const val FETCH_MS = 15_000L
+        private const val FETCH_AT_ONCE = 5
+
         const val WIDTH = 1080
         const val HEIGHT = 1350
 

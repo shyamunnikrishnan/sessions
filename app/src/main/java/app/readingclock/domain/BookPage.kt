@@ -1,0 +1,172 @@
+package app.readingclock.domain
+
+import app.readingclock.data.Adjustment
+import app.readingclock.data.Book
+import app.readingclock.data.PastRead
+import app.readingclock.data.Session
+import app.readingclock.data.Settings
+import java.time.ZoneId
+
+/** Page [page] at a moment. [height] is how far up it goes: skipped pages take no room ([PagesToRead.place]). */
+data class GraphPoint(val epochMs: Long, val page: Double, val height: Double = page)
+
+/** Pages over time, for the latest read. */
+data class PageGraph(
+    /** From the start of the read through every noted page to now. */
+    val read: List<GraphPoint>,
+    /** Where the last point of [read] leads to; null without a finish date. */
+    val finish: GraphPoint?,
+    /** The same at the user's usual speed ([BookPage.usualFinish]). */
+    val usualFinish: GraphPoint?,
+    /** The page read towards: the last one, or where the read ends. */
+    val totalPages: Int?,
+    /** Where the read starts, if not at the beginning. */
+    val startPage: Int? = null,
+    /** The heights of [startPage] and [totalPages]. */
+    val bottom: Double = 0.0,
+    val top: Double? = null,
+)
+
+/** Why there is time left but no finish date. */
+enum class NoDate { NOT_STARTED, NOT_RECENT, FAR_OFF }
+
+/** What the page of a book being read shows. */
+data class BookPage(
+    /** Null when no page is known. */
+    val progress: PageProgress?,
+    /** By the book's own pace, or an estimate until there is one. */
+    val secondsLeft: Long?,
+    /** The total or the current page is missing, and no estimate can do without. */
+    val needsPages: Boolean,
+    val finish: Finish?,
+    /**
+     * When the book would be finished if the rest were read at the user's usual words a minute, over the
+     * same reading time. Null when that can't be told, and while the book has no pace of its own to compare.
+     */
+    val usualFinish: Finish?,
+    val noDate: NoDate?,
+    /** What the date goes by. [TimeBasis.CUSTOM] without hours counts as [TimeBasis.BOOK]. */
+    val basis: TimeBasis,
+    val weekSeconds: Long?,
+    /** Null without enough noted pages, or a page to come from. */
+    val graph: PageGraph?,
+    /** Null without enough noted pages. */
+    val pace: PaceCourse?,
+    /** For the pace in words; null without a word count or the total pages. */
+    val wordsAPage: Double?,
+    /** The user's words a minute, if known. */
+    val usualSpeed: Int?,
+    /** What the current read has come to; null when no time is on it. */
+    val soFar: BookSummary?,
+) {
+    companion object {
+        private const val DAY_MS = 86_400_000.0
+
+        private fun daily(basis: TimeBasis, book: Book, sessions: List<Session>, adjustments: List<Adjustment>, todayKey: String, span: TimeSpan, now: Long): DailyTime? {
+            val all = basis == TimeBasis.ALL
+            return DailyTime.recent(
+                History.dayTotals(sessions.filter { all || it.isOf(book.id, null) }, adjustments.filter { all || it.isOf(book.id, null) }, now),
+                todayKey, span,
+            )
+        }
+
+        /** The lists cover the whole history; [speed] is the user's words a minute, if known ([ReadingSpeed.inUse]). */
+        fun of(
+            book: Book,
+            books: List<Book>,
+            past: List<PastRead>,
+            sessions: List<Session>,
+            adjustments: List<Adjustment>,
+            settings: Settings,
+            speed: Int?,
+            zone: ZoneId,
+            nowEpochMs: Long,
+        ): BookPage {
+            val own = sessions.filter { it.isOf(book.id, null) }
+            val ownAdjustments = adjustments.filter { it.isOf(book.id, null) }
+            val todayKey = DayRules.dayKey(nowEpochMs, zone, settings.resetHour)
+            val progress = Pages.progress(book, own, settings.paceFrom)
+            val left = progress?.secondsLeft ?: estimate(book, progress, own, ownAdjustments, speed) { Pages.usualPerHour(books, past, sessions, except = book.id) }
+
+            val basis = if (settings.timeBasis == TimeBasis.CUSTOM && settings.hoursAWeek == null) TimeBasis.BOOK else settings.timeBasis
+            val daily = if (basis == TimeBasis.CUSTOM) DailyTime(settings.hoursAWeek!! * 3600 / 7.0)
+            else daily(basis, book, sessions, adjustments, todayKey, settings.timeSpan, nowEpochMs)
+            fun finish(secondsLeft: Long?) = if (secondsLeft == null || daily == null) null else {
+                // When the user usually reads now, not years ago.
+                val since = nowEpochMs - (TimeSpan.FOUR_WEEKS.days * DAY_MS).toLong()
+                val hours = TimeOfDay.shown(sessions.filter { it.startEpochMs >= since }, zone, nowEpochMs)
+                Projection.finish(secondsLeft, daily, hours, sessions.any { it.dayKey == todayKey }, nowEpochMs, zone, settings.resetHour)
+            }
+            val finish = finish(left)
+            val wordsAPage = WordCount.aPage(book)
+            val usualLeft = if (progress?.secondsLeft == null || progress.totalPages == null || wordsAPage == null || speed == null) null
+            else (PagesToRead.of(book).between(progress.currentPage, progress.totalPages) * wordsAPage / speed * 60).toLong()
+            val usualFinish = finish(usualLeft)
+            val started = own.isNotEmpty() || ownAdjustments.isNotEmpty()
+            return BookPage(
+                progress = progress,
+                secondsLeft = left,
+                needsPages = EndPage.of(book, page = null) == null || (started && Pages.needsCurrentPage(book, own)),
+                finish = finish,
+                usualFinish = usualFinish,
+                noDate = when {
+                    left == null || finish != null -> null
+                    daily != null -> NoDate.FAR_OFF
+                    basis == TimeBasis.BOOK && !started -> NoDate.NOT_STARTED
+                    else -> NoDate.NOT_RECENT
+                },
+                basis = basis,
+                weekSeconds = daily?.weekSeconds,
+                graph = graph(book, progress, own, ownAdjustments, finish, usualFinish, nowEpochMs),
+                pace = Pages.paceCourse(book, own),
+                wordsAPage = wordsAPage,
+                usualSpeed = speed,
+                soFar = BookSummary.of(book, own, ownAdjustments, zone, settings.resetHour, nowEpochMs),
+            )
+        }
+
+        /**
+         * Until the book has a pace of its own: from its words and the user's speed, else from its pages
+         * and their usual pace in other books. Time no noted page covers yet is taken off.
+         */
+        private fun estimate(book: Book, progress: PageProgress?, own: List<Session>, adjustments: List<Adjustment>, speed: Int?, usualPerHour: () -> Double?): Long? {
+            val page = progress?.currentPage ?: StartPage.FIRST
+            val total = EndPage.of(book, page)
+            val words = WordCount.known(book)
+            val wordsAPage = WordCount.aPage(book)
+            val seconds = when {
+                total != null && page >= total -> return null
+                total != null -> {
+                    val pages = PagesToRead.of(book).between(page, total).toDouble()
+                    val all = if (wordsAPage != null && speed != null) pages * wordsAPage / speed * 60 else pages * 3600 / (usualPerHour() ?: return null)
+                    all - Pages.unnotedSeconds(book, own)
+                }
+                words != null && speed != null ->
+                    words * 60.0 / speed - own.filter { it.endEpochMs != null }.sumOf { History.sessionSeconds(it, 0) } - adjustments.sumOf { it.deltaSeconds }
+                else -> return null
+            }
+            return seconds.toLong().takeIf { it > 0 }
+        }
+
+        private fun graph(book: Book, progress: PageProgress?, own: List<Session>, adjustments: List<Adjustment>, finish: Finish?, usualFinish: Finish?, now: Long): PageGraph? {
+            val closed = own.filter { it.endEpochMs != null }.sortedBy { it.startEpochMs }
+            val noted = Pages.noted(book, closed)
+            // Timed, but no page noted: where the reader is isn't known.
+            if (noted.isEmpty() && (own.isNotEmpty() || adjustments.isNotEmpty())) return null
+            val toRead = PagesToRead.of(book)
+            fun at(ms: Long, page: Int) = GraphPoint(ms, page.toDouble(), toRead.place(page).toDouble())
+            val start = book.startPage ?: StartPage.FIRST
+            val current = progress?.currentPage ?: start
+            val total = EndPage.of(book, progress?.currentPage)?.takeIf { it >= current }
+            val begun = closed.firstOrNull()?.startEpochMs
+            val read = listOfNotNull(begun?.let { at(it, start) }) + noted.map { at(it.endEpochMs!!, it.endPage!!) } + at(maxOf(now, noted.lastOrNull()?.endEpochMs ?: now), current)
+            fun point(f: Finish?) = if (f == null || total == null) null else at(now + (f.days * DAY_MS).toLong(), total)
+            val end = point(finish)
+            if (read.size < 2 && end == null) return null
+            return PageGraph(
+                read, end, point(usualFinish), total, StartPage.known(book),
+                bottom = StartPage.known(book)?.let { toRead.place(it).toDouble() } ?: 0.0, top = total?.let { toRead.place(it).toDouble() },
+            )
+        }
+    }
+}

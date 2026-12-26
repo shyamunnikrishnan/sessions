@@ -21,8 +21,8 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 <p align="center">
   <img src="docs/images/widgets.png" width="24%" alt="The widgets on a home screen">
   <img src="docs/images/today.png" width="24%" alt="Today: the clock and the books being read">
+  <img src="docs/images/book.png" width="24%" alt="The page of a book, with its finish date and pages over time">
   <img src="docs/images/share.png" width="24%" alt="Sharing a year as a picture">
-  <img src="docs/images/stats.png" width="24%" alt="Stats for a year">
 </p>
 
 ## Features
@@ -44,6 +44,9 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 - Read a book again without losing the first time.
 
 **Looking back**
+- A page for each book: around when you'll finish it, your pages over time, and its sessions.
+- Skip the notes, an introduction or pages in the middle, and they don't count as left to read.
+- Type in word counts to see your reading speed.
 - History by week and month, down to each session, which you can edit.
 - A summary when you finish a book: time, days, sessions and pages an hour.
 - Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.

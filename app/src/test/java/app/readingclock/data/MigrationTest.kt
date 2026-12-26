@@ -95,6 +95,47 @@ class MigrationTest {
         assertEquals(schema(4).getJSONArray("entities").length(), all.size)
     }
 
+    @Test fun theWordCountIsOnlyAdded() {
+        // As 1.1 to 1.3 left it.
+        val db = filled3().apply { AppDatabase.SQL_3_4.forEach { run(it) }; run("UPDATE books SET language = 'en' WHERE id = 1") }
+        val all = tables + "past_reads"
+        val columns = all.associateWith { t -> db.rows("PRAGMA table_info($t)").joinToString { it[1] as String } }
+        fun contents() = all.associateWith { t -> db.rows("SELECT ${columns[t]} FROM $t ORDER BY 1") }
+        val before = contents()
+        assertEquals(listOf(2, 3, 2, 2, 2), all.map { before.getValue(it).size })
+        AppDatabase.SQL_4_5.forEach { db.run(it) }
+        assertEquals(before, contents())
+        assertEquals(listOf(listOf(0)), db.rows("SELECT COUNT(word_count) FROM books"))
+        val fresh = create(5)
+        for (table in all) for (pragma in listOf("table_info", "foreign_key_list", "index_list")) {
+            assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), db.rows("PRAGMA $pragma($table)"))
+        }
+        assertEquals(schema(5).getJSONArray("entities").length(), all.size)
+    }
+
+    @Test fun theEndPageIsOnlyAdded() {
+        val all = tables + "past_reads"
+        // From the released 1.3, and from a test version with word counts.
+        val from4 = filled3().apply { AppDatabase.SQL_3_4.forEach { run(it) }; run("UPDATE books SET language = 'en' WHERE id = 1") }
+        val from5 = filled3().apply { (AppDatabase.SQL_3_4 + AppDatabase.SQL_4_5).forEach { run(it) }; run("UPDATE books SET word_count = 155000 WHERE id = 1") }
+        val fresh = create(6)
+        for ((db, steps) in listOf(from4 to AppDatabase.SQL_4_5 + AppDatabase.SQL_5_6, from5 to AppDatabase.SQL_5_6)) {
+            val columns = all.associateWith { t -> db.rows("PRAGMA table_info($t)").joinToString { it[1] as String } }
+            fun contents() = all.associateWith { t -> db.rows("SELECT ${columns[t]} FROM $t ORDER BY 1") }
+            val before = contents()
+            assertEquals(listOf(2, 3, 2, 2, 2), all.map { before.getValue(it).size })
+            steps.forEach { db.run(it) }
+            assertEquals(before, contents())
+            // No read ends early or skips a page, and every word count is of the whole book.
+            assertEquals(listOf(listOf(0, 0, 0)), db.rows("SELECT COUNT(end_page), COUNT(skipped_pages), SUM(words_of_part) FROM books"))
+            assertEquals(listOf(listOf(0, 0)), db.rows("SELECT COUNT(end_page), COUNT(skipped_pages) FROM past_reads"))
+            for (table in all) for (pragma in listOf("table_info", "foreign_key_list", "index_list")) {
+                assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), db.rows("PRAGMA $pragma($table)"))
+            }
+        }
+        assertEquals(schema(6).getJSONArray("entities").length(), all.size)
+    }
+
     @Test fun deletingABookKeepsItsTimeAndDropsItsReads() {
         val db = filled().apply { migrate() }
         db.run("INSERT INTO past_reads VALUES (1, 1, 10, 20, 12)")

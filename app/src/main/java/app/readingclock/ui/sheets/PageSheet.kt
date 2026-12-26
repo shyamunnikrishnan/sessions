@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Book
+import app.readingclock.domain.PageRange
 import app.readingclock.domain.TotalPages
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.flushStart
@@ -28,15 +29,15 @@ import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 
 /** Digits only, short enough to always be a valid page number. */
-private fun pageDigits(text: String) = text.filter { it in '0'..'9' }.take(5)
+private fun pageDigits(text: String, most: Int = 5) = text.filter { it in '0'..'9' }.take(most)
 
-/** A total typed by the user: blank or 0 means not set. */
+/** A total or a word count typed by the user: blank or 0 means not set. */
 fun totalPagesOf(text: String): Int? = text.toIntOrNull()?.takeIf { it > 0 }
 
 @Composable
-fun PageField(label: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
+fun PageField(label: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, digits: Int = 5) {
     OutlinedTextField(
-        value = value, onValueChange = { onValue(pageDigits(it)) },
+        value = value, onValueChange = { onValue(pageDigits(it, digits)) },
         label = { Text(label, style = Type.caption) },
         singleLine = true, textStyle = Type.body,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -52,10 +53,10 @@ fun PageField(label: String, value: String, onValue: (String) -> Unit, modifier:
  * and a changed page goes on the book's latest finished session. [lastPage] is the page last noted.
  *
  * [onOtherStart] is for a book not begun at the beginning; it gets what is in the two fields. Null
- * leaves that question out.
+ * leaves that question out. [onReachedEnd] is called when the page noted is the last one to read.
  */
 @Composable
-fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, lastPage: Int?, onOtherStart: ((page: String, total: String) -> Unit)?, onDismiss: () -> Unit) {
+fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, lastPage: Int?, onOtherStart: ((page: String, total: String) -> Unit)?, onReachedEnd: () -> Unit, onDismiss: () -> Unit) {
     // Selected, so typing replaces the last page and one tap on Save keeps it.
     var page by remember {
         val text = lastPage?.toString() ?: ""
@@ -105,6 +106,8 @@ fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, lastPage: 
             onDelete = if (sessionId != null) onDismiss else askStart, deleteLabel = if (sessionId != null) "Skip" else question,
             saveLabel = "Save", saveEnabled = savePage || newTotal != storedTotal,
         ) {
+            val counted = if (typedTotal == null) book else TotalPages.edited(book, storedTotal, newTotal)
+            if (savePage && pageNow != null && PageRange.reachesEnd(counted, lastPage, pageNow)) onReachedEnd()
             app.clockChange {
                 if (savePage && pageNow != null) {
                     if (sessionId != null) notePage(sessionId, pageNow) else setCurrentPage(book.id, pageNow)

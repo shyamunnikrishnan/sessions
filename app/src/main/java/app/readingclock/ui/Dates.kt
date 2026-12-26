@@ -14,6 +14,8 @@ private val time12 = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val time12Bare = DateTimeFormatter.ofPattern("h:mm", Locale.US)
 private val dayHeader = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val longDay = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val monthDay = DateTimeFormatter.ofPattern("MMMM d", Locale.US)
+private val monthDayYear = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
 private val shortDay = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
 /** "December 2026" */
@@ -48,6 +50,14 @@ fun formatShortDay(dayKey: String): String = LocalDate.parse(dayKey).format(shor
 
 /** "Dec 15, 2026" for a day key. */
 fun formatLongDay(dayKey: String): String = LocalDate.parse(dayKey).format(longDay)
+
+/** "Today", "Tomorrow", "February 3", and with the year from half a year on: "August 3, 2027" */
+fun formatFinishDay(day: LocalDate, today: LocalDate): String = when {
+    day <= today -> "Today"
+    day == today.plusDays(1) -> "Tomorrow"
+    day < today.plusMonths(6) -> day.format(monthDay)
+    else -> day.format(monthDayYear)
+}
 
 /** One-letter weekday for the bar chart: "W", "T", ... */
 fun weekdayLetter(dayKey: String): String =

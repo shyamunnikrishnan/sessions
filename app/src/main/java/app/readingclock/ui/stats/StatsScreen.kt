@@ -1,7 +1,6 @@
 package app.readingclock.ui.stats
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,15 +38,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
-import app.readingclock.ReadingClockApp
 import app.readingclock.domain.BookFinish
 import app.readingclock.domain.Durations
 import app.readingclock.domain.History
@@ -58,7 +52,9 @@ import app.readingclock.domain.Milestone
 import app.readingclock.domain.Reads
 import app.readingclock.domain.Stats
 import app.readingclock.domain.TotalPages
+import app.readingclock.ui.BackButton
 import app.readingclock.ui.BookCover
+import app.readingclock.ui.DropMenu
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.SectionHeader
@@ -74,13 +70,12 @@ import app.readingclock.ui.history.Pager
 import app.readingclock.ui.history.QuietLine
 import app.readingclock.ui.history.ReportView
 import app.readingclock.ui.history.firstDayOfWeek
-import app.readingclock.ui.history.rememberHistoryData
 import app.readingclock.ui.history.rememberWorkedOut
 import app.readingclock.ui.monthYear
-import app.readingclock.ui.sheets.SummarySheet
 import app.readingclock.ui.share.ShareButton
 import app.readingclock.ui.share.SharePicture
 import app.readingclock.ui.share.ShareSheet
+import app.readingclock.ui.sheets.SummarySheet
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.time.DayOfWeek
@@ -99,10 +94,10 @@ private val YEARS_HEIGHT = 336.dp
 
 /**
  * Stats: a year on one page, this one so far to begin with, or everything ever read. Sections with
- * nothing to say are left out, so a year with little reading is a short page.
+ * nothing to say are left out, so a year with little reading is a short page. Opened from History.
  */
 @Composable
-fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun StatsScreen(data: HistoryData, onBack: () -> Unit, showMessage: (String) -> Unit, modifier: Modifier = Modifier) {
     val t = tokens
     var allTime by rememberSaveable { mutableStateOf(false) }
     /** Null for this year, also after New Year. */
@@ -114,7 +109,6 @@ fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: M
     var openFinish by remember { mutableStateOf<BookFinish?>(null) }
     var sharing by remember { mutableStateOf<SharePicture?>(null) }
 
-    val data = rememberHistoryData(app) ?: return
     val today = LocalDate.parse(data.todayKey)
     val year = if (allTime) null else pickedYear?.takeIf { it in data.years } ?: today.year
     val locale = LocalConfiguration.current.locales[0]
@@ -122,6 +116,8 @@ fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: M
     val list = key(year) { rememberLazyListState() }
     val monthList = key(openMonth) { rememberLazyListState() }
 
+    BackHandler(onBack = onBack)
+    // Later ones come first: a year opened from All time goes back there, and a month to its year.
     BackHandler(enabled = fromAllTime && !allTime) {
         allTime = true
         fromAllTime = false
@@ -141,7 +137,8 @@ fun StatsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier: M
     var allAuthors by rememberSaveable(year) { mutableStateOf(false) }
     LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "title", contentType = "title") {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                BackButton(onBack)
                 Text("Stats", style = Type.title, color = t.inkPrimary, modifier = Modifier.weight(1f))
                 if (stats?.isEmpty == false) ShareButton({ sharing = SharePicture.of(stats) })
             }
@@ -237,6 +234,7 @@ private fun LazyListScope.statsItems(
         s.averageWeekSeconds?.let { "Average week" to Durations.short(it) },
         if (s.sessions > 0) "Sessions" to number(s.sessions) else null,
         if (s.goalsMet > 0) "Goals met" to "${number(s.goalsMet)} of ${number(s.goalDays)}" else null,
+        s.speed?.let { "Reading speed" to "${number(it.wordsPerMinute)} words a minute" },
     )
 
     if (s.weekdays.isNotEmpty()) item(key = "weekdays", contentType = "weekdays") { WeekdaysChart(s.weekdays, weekStart) }
@@ -347,21 +345,7 @@ private fun AllTime(firstKey: String?, years: List<Int>, onYear: (Int) -> Unit, 
             }
             firstKey?.let { Text("since ${LocalDate.parse(it).format(monthYear)}", style = Type.caption, color = t.inkSecondary) }
         }
-        DropdownMenu(
-            open, { open = false }, Modifier.heightIn(max = YEARS_HEIGHT),
-            offset = DpOffset(0.dp, 4.dp), shape = RoundedCornerShape(12.dp), containerColor = t.surfaceElevated, border = BorderStroke(1.dp, t.ringTrack),
-        ) {
-            years.forEach { year ->
-                DropdownMenuItem(
-                    { Text("$year", style = Type.bodyMedium, color = t.inkPrimary) },
-                    onClick = {
-                        open = false
-                        onYear(year)
-                    },
-                    modifier = Modifier.semantics { role = Role.Button },
-                )
-            }
-        }
+        DropMenu(open, { open = false }, years.map { "$it" }, Modifier.heightIn(max = YEARS_HEIGHT)) { onYear(years[it]) }
     }
 }
 

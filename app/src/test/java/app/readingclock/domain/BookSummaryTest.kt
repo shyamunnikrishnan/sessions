@@ -29,7 +29,7 @@ class BookSummaryTest {
         val sessions = listOf(session(3, 30), session(3, 30).copy(id = 99), session(7, 60), session(8, 600, bookId = 2), session(9, 600, bookId = null))
         val added = listOf(Adjustment(1, "2026-12-01", 1, 600, 0), Adjustment(2, "2026-12-02", 2, 600, 0))
         assertEquals(
-            BookSummary(2 * 3600 + 600, sessions = 3, days = 3, firstDay = "2026-12-01", lastDay = "2026-12-20", finished = true, pagesPerHour = null),
+            BookSummary(2 * 3600 + 600, sessions = 3, days = 3, firstDay = "2026-12-01", lastDay = "2026-12-20", finished = true, pagesPerHour = null, averageSessionSeconds = 2400),
             of(book(), sessions, added),
         )
     }

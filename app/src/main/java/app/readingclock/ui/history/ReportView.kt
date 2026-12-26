@@ -1,7 +1,6 @@
 package app.readingclock.ui.history
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,10 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +32,7 @@ import app.readingclock.data.Book
 import app.readingclock.domain.BookFinish
 import app.readingclock.domain.Durations
 import app.readingclock.domain.Report
+import app.readingclock.ui.BackButton
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.SectionHeader
@@ -64,13 +61,7 @@ internal fun ReportView(
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth().padding(end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onBack)
-                        .semantics { contentDescription = "Back" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.app_ic_chevron_left), null, tint = t.inkSecondary)
-                }
+                BackButton(onBack)
                 Text(
                     report.month.format(monthYear),
                     style = Type.title, color = t.inkPrimary, modifier = Modifier.weight(1f).semantics { heading() },

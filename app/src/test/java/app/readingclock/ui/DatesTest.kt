@@ -6,6 +6,14 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 class DatesTest {
+    @Test fun finishDays() {
+        val today = java.time.LocalDate.parse("2026-12-26")
+        assertEquals("Today", formatFinishDay(today, today))
+        assertEquals("Tomorrow", formatFinishDay(today.plusDays(1), today))
+        assertEquals("February 3", formatFinishDay(java.time.LocalDate.parse("2027-02-03"), today))
+        assertEquals("August 3, 2027", formatFinishDay(java.time.LocalDate.parse("2027-08-03"), today))
+    }
+
     private val zone = ZoneId.of("Asia/Kolkata")
     private fun at(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
     private val morning = at("2026-12-25T07:45")

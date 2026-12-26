@@ -2,23 +2,25 @@ package app.readingclock.ui
 
 import app.readingclock.data.Book
 import app.readingclock.data.BookStatus
+import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.domain.BookSummary
 import app.readingclock.domain.History
 import app.readingclock.domain.Pages
 import app.readingclock.domain.ReadSummary
+import app.readingclock.domain.Reads
 import app.readingclock.domain.Reports
 import app.readingclock.domain.Stats
 import app.readingclock.ui.share.SharePicture
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.ZoneId
 
 class SharePictureTest {
     private val zone = ZoneId.of("Asia/Kolkata")
@@ -81,6 +83,16 @@ class SharePictureTest {
     @Test fun `a book read more than once says which read it is`() {
         assertEquals("Jane Austen · 2nd read", SharePicture.of(book(1, "2026-11-08", " Jane Austen "), ReadSummary(2, 2, summary)).byline)
         assertEquals("1st read", SharePicture.of(book(1, "2026-11-08"), ReadSummary(1, 2, summary)).byline)
+    }
+
+    @Test fun `a book read in part has the pages read, each read its own`() {
+        val now = book(1, "2026-11-08", pages = 783).copy(endPage = 600, skippedPages = "120-164")
+        val past = listOf(PastRead(5, 1, 0, at("2026-09-01", 20), endPage = 700), PastRead(6, 1, 0, at("2026-09-10", 20)))
+        fun session(id: Long, day: String, read: Long?, page: Int) = session(id, day, 60).copy(readId = read, endPage = page)
+        val sessions = listOf(session(1, "2026-08-30", 5, 700), session(2, "2026-09-05", 6, 783), session(3, "2026-11-01", null, 600))
+        val pictures = Reads.summaries(now, past, sessions, emptyList(), zone, 4, 0).map { SharePicture.of(now, it) }
+        assertEquals(listOf("Pages read" to "700", "Pages" to "783", "Pages read" to "555"), pictures.map { it.figures().last() })
+        assertTrue(pictures.last().description.endsWith("Pages read: 555."))
     }
 
     // A month

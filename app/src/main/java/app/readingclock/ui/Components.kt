@@ -1,5 +1,6 @@
 package app.readingclock.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -45,15 +50,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import app.readingclock.R
 import app.readingclock.ReadingClockApp
 import app.readingclock.domain.NamedColour
 import app.readingclock.domain.Rgb
@@ -73,6 +83,78 @@ fun Modifier.spineFill(hex: String?, shape: Shape): Modifier {
         .then(if (outlined) Modifier.border(1.dp, t.tickMark, shape) else Modifier)
 }
 
+/** At large text sizes a longer value leaves no room for the title beside it, and goes under it. */
+@Composable
+private fun valueBelow(value: String?): Boolean = value != null && value.length > 8 && LocalDensity.current.fontScale >= 1.3f
+
+/**
+ * A title, an optional caption and, at the end, the current value; the row opens something. With a
+ * [menu], a [DropMenu], the value has an arrow, and the menu opens under it.
+ */
+@Composable
+fun LinkRow(title: String, caption: String? = null, value: String? = null, menu: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val t = tokens
+    val below = valueBelow(value)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (caption == null) 56.dp else 64.dp)
+            .clickable(role = if (menu == null) Role.Button else Role.DropdownList, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.body, color = t.inkPrimary)
+            if (caption != null) Text(caption, style = Type.caption, color = t.inkSecondary)
+            if (value != null && below) RowValue(value, menu)
+        }
+        if (value != null && !below) Box(Modifier.padding(start = 12.dp)) { RowValue(value, menu) }
+    }
+}
+
+@Composable
+private fun RowValue(value: String, menu: (@Composable () -> Unit)?) {
+    if (menu == null) Text(value, style = Type.bodyBold, color = tokens.accent)
+    else MenuText(value, Type.bodyBold, tokens.accent, menu)
+}
+
+/** What was chosen, with an arrow after it, and its [menu], a [DropMenu]. Whatever holds it opens that. */
+@Composable
+fun MenuText(text: String, style: TextStyle, color: Color, menu: @Composable () -> Unit) {
+    Box {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = style, color = color, modifier = Modifier.weight(1f, fill = false))
+            // The arrow has a margin of its own on both sides.
+            Icon(painterResource(R.drawable.app_ic_chevron_down), null, Modifier.offset(x = 4.dp).size(20.dp), tint = color)
+        }
+        menu()
+    }
+}
+
+/** A short list to choose from, under what opened it. [chosen] is the place of the current choice, if one of them is. */
+@Composable
+fun DropMenu(open: Boolean, onDismiss: () -> Unit, options: List<String>, modifier: Modifier = Modifier, chosen: Int? = null, onPick: (Int) -> Unit) {
+    val t = tokens
+    DropdownMenu(
+        open, onDismiss, modifier,
+        offset = DpOffset(0.dp, 4.dp), shape = RoundedCornerShape(12.dp), containerColor = t.surfaceElevated, border = BorderStroke(1.dp, t.ringTrack),
+    ) {
+        options.forEachIndexed { i, option ->
+            DropdownMenuItem(
+                { Text(option, style = Type.bodyMedium, color = if (i == chosen) t.accent else t.inkPrimary) },
+                onClick = {
+                    onDismiss()
+                    onPick(i)
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    if (chosen != null) selected = i == chosen
+                },
+            )
+        }
+    }
+}
+
 /** A title, an optional caption and a switch; the whole row toggles it. */
 @Composable
 fun SwitchRow(title: String, caption: String?, checked: Boolean, horizontalPadding: Dp = 20.dp, onChange: (Boolean) -> Unit) {
@@ -89,14 +171,38 @@ fun SwitchRow(title: String, caption: String?, checked: Boolean, horizontalPaddi
             Text(title, style = Type.body, color = t.inkPrimary)
             if (caption != null) Text(caption, style = Type.caption, color = t.inkSecondary)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = t.onAccent, checkedTrackColor = t.accent,
-                uncheckedThumbColor = t.inkSecondary, uncheckedTrackColor = t.surfaceElevated, uncheckedBorderColor = t.tickMark,
-            ),
-        )
+        RowSwitch(checked)
+    }
+}
+
+/** The switch at the end of a row; the row itself is what toggles. */
+@Composable
+fun RowSwitch(checked: Boolean) {
+    val t = tokens
+    Switch(
+        checked = checked,
+        onCheckedChange = null,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = t.onAccent, checkedTrackColor = t.accent,
+            uncheckedThumbColor = t.inkSecondary, uncheckedTrackColor = t.surfaceElevated, uncheckedBorderColor = t.tickMark,
+        ),
+    )
+}
+
+/** One of several choices under each other, with a radio button; put them in a `selectableGroup`. */
+@Composable
+fun ChoiceRow(selected: Boolean, title: String, caption: String? = null, onClick: () -> Unit) {
+    val t = tokens
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = if (caption == null) 48.dp else 56.dp).selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = Type.body, color = t.inkPrimary)
+            if (caption != null) Text(caption, style = Type.caption, color = t.inkSecondary)
+        }
+        // Its circle has a small margin of its own.
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.offset(x = 2.dp))
     }
 }
 
@@ -106,18 +212,34 @@ fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(tokens.ringTrack))
 }
 
-/** One line of a summary or report: what it is, and its value in bold. */
+/** One line of a summary or report: what it is, and its value in bold. With [onClick], the value is something to do. */
 @Composable
-fun Fact(label: String, value: String) {
+fun Fact(label: String, value: String, onClick: (() -> Unit)? = null) = FactRow(label, onClick, 48.dp) {
+    Text(value, style = Type.bodyBold, color = if (onClick == null) tokens.inkPrimary else tokens.accent)
+}
+
+/** A [Fact] with more behind it, which [onClick] opens: an arrow after the value says so. */
+@Composable
+fun OpenFact(label: String, value: String, onClick: () -> Unit) = FactRow(label, onClick, 44.dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(value, style = Type.bodyBold, color = tokens.inkPrimary)
+        // The arrow has a margin of its own.
+        Icon(painterResource(R.drawable.app_ic_chevron_right), null, Modifier.offset(x = 6.dp).size(20.dp), tint = tokens.inkSecondary)
+    }
+}
+
+@Composable
+private fun FactRow(label: String, onClick: (() -> Unit)?, height: Dp, value: @Composable () -> Unit) {
     // A value that doesn't fit beside its label, at large text sizes, goes under it.
     FlowRow(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics(mergeDescendants = true) {},
+        Modifier.fillMaxWidth().then(if (onClick == null) Modifier.heightIn(min = 44.dp) else Modifier.heightIn(min = height).clickable(role = Role.Button, onClick = onClick))
+            .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.Center,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(end = 12.dp))
-        Text(value, style = Type.bodyBold, color = tokens.inkPrimary)
+        value()
     }
 }
 
@@ -154,6 +276,34 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier)
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Type.captionMedium, color = tokens.accent)
+    }
+}
+
+/**
+ * A [TextAction] that leads somewhere else, with an arrow after it. The arrow has a margin of its own:
+ * at the end of a row, [ARROW_END] from the edge of the page puts it on the 20dp margin.
+ */
+@Composable
+fun ArrowAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, clickLabel: String? = null) {
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick).padding(start = ACTION_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = Type.captionMedium, color = tokens.accent)
+        Icon(painterResource(R.drawable.app_ic_chevron_right), null, Modifier.size(20.dp), tint = tokens.accent)
+    }
+}
+
+val ARROW_END = 14.dp
+
+/** At the top left of a page that was opened from another; its title follows. */
+@Composable
+fun BackButton(onBack: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = "Back" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(R.drawable.app_ic_chevron_left), null, tint = tokens.inkSecondary)
     }
 }
 

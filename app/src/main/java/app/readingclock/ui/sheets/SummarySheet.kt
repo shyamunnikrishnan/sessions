@@ -3,6 +3,7 @@ package app.readingclock.ui.sheets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,15 +26,20 @@ import app.readingclock.data.Book
 import app.readingclock.domain.Durations
 import app.readingclock.domain.ReadSummary
 import app.readingclock.domain.TotalPages
+import app.readingclock.domain.WordCount
 import app.readingclock.ui.BookCover
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
+import app.readingclock.ui.OpenFact
+import app.readingclock.ui.TextAction
+import app.readingclock.ui.flushEnd
 import app.readingclock.ui.formatLongDay
 import app.readingclock.ui.share.ShareButton
 import app.readingclock.ui.share.SharePicture
 import app.readingclock.ui.share.ShareSheet
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
+import java.util.Locale
 
 /**
  * What a book's reading came to: shown once when it is finished, and from its menu afterwards.
@@ -64,31 +70,54 @@ fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)
                 }
                 if (summary.finished) ShareButton({ sharing = SharePicture.of(book, read) }, Modifier.align(Alignment.Top).offset(x = 16.dp, y = (-12).dp))
             }
-            if (reads.size > 1) {
-                ReadChooser(reads.map { it.number to it.label }, read.number, { picked = it }, Modifier.padding(top = 12.dp))
-            }
-            Text(Durations.short(summary.seconds), style = Type.dial, color = t.inkPrimary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-            // With only one read to show there is nothing to switch, but it still says which one it is.
-            if (read.of > 1 && reads.size == 1) Text(read.label, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(bottom = 12.dp))
-            Fact("Started", formatLongDay(summary.firstDay))
-            Hairline()
-            Fact(if (summary.finished) "Finished" else "Last read", formatLongDay(summary.lastDay))
-            Hairline()
-            Fact("Days read", summary.days.toString())
-            if (summary.sessions > 0) {
-                Hairline()
-                Fact("Sessions", summary.sessions.toString())
-            }
-            TotalPages.known(book)?.let {
-                Hairline()
-                Fact("Pages in book", it.toString())
-            }
-            summary.pagesPerHour?.let {
-                Hairline()
-                Fact("Pages an hour", it.toString())
-            }
+            ReadFacts(book, reads, read) { picked = it }
             SheetButtons(onDelete = onGoodreads, deleteLabel = "Update Goodreads", saveLabel = "Done", onSave = onDismiss)
         }
     }
     sharing?.let { ShareSheet(it) { sharing = null } }
+}
+
+/** What [read], one of [reads], came to. Also on the book's page, which can edit the book: [onEdit], told whether it is for the word count. [onSessions] lists the sessions of [read]. */
+@Composable
+internal fun ReadFacts(book: Book, reads: List<ReadSummary>, read: ReadSummary, onEdit: ((toWords: Boolean) -> Unit)? = null, onSessions: (() -> Unit)? = null, onRead: (Int) -> Unit) {
+    val t = tokens
+    val summary = read.summary
+    Column {
+        if (reads.size > 1) {
+            ReadChooser(reads.map { it.number to it.label }, read.number, onRead, Modifier.padding(top = 12.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(Durations.short(summary.seconds), style = Type.dial, color = t.inkPrimary, modifier = Modifier.weight(1f))
+            if (onEdit != null) TextAction("Edit", { onEdit(false) }, Modifier.flushEnd())
+        }
+        // With only one read to show there is nothing to switch, but it still says which one it is.
+        if (read.of > 1 && reads.size == 1) Text(read.label, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(bottom = 12.dp))
+        Fact("Started", formatLongDay(summary.firstDay))
+        Hairline()
+        Fact(if (summary.finished) "Finished" else "Last read", formatLongDay(summary.lastDay))
+        Hairline()
+        Fact("Days read", summary.days.toString())
+        if (summary.sessions > 0) {
+            Hairline()
+            if (onSessions == null) Fact("Sessions", summary.sessions.toString()) else OpenFact("Sessions", summary.sessions.toString(), onSessions)
+        }
+        TotalPages.known(book)?.let {
+            Hairline()
+            Fact("Pages in book", it.toString())
+        }
+        summary.pagesPerHour?.let {
+            Hairline()
+            Fact("Pages an hour", it.toString())
+        }
+        WordCountFact(book, onAdd = onEdit?.let { { it(true) } })
+    }
+}
+
+/** Without a count it offers to add one, or is left out where nothing can be edited. */
+@Composable
+internal fun WordCountFact(book: Book, line: Boolean = true, onAdd: (() -> Unit)?) {
+    val words = WordCount.known(book)
+    if (words == null && onAdd == null) return
+    if (line) Hairline()
+    if (words != null) Fact("Word count", "%,d".format(Locale.US, words)) else Fact("Word count", "Add", onAdd)
 }

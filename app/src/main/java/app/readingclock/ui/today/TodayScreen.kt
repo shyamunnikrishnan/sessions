@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,19 +36,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
-import app.readingclock.data.BookStatus
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import app.readingclock.domain.BookTime
@@ -58,8 +64,6 @@ import app.readingclock.domain.Durations
 import app.readingclock.domain.GoodreadsLinks
 import app.readingclock.domain.History
 import app.readingclock.domain.Pages
-import app.readingclock.domain.Reads
-import app.readingclock.domain.StartPage
 import app.readingclock.domain.TimerSnapshot
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.ui.BookCover
@@ -67,40 +71,33 @@ import app.readingclock.ui.Hairline
 import app.readingclock.ui.Pill
 import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.SpineBar
+import app.readingclock.ui.books.AddFirstBook
+import app.readingclock.ui.books.BookSheet
+import app.readingclock.ui.books.BookSheets
+import app.readingclock.ui.books.BookTables
 import app.readingclock.ui.formatDayHeader
 import app.readingclock.ui.formatTime
 import app.readingclock.ui.formatTimeRange
 import app.readingclock.ui.hours24
 import app.readingclock.ui.rememberNow
 import app.readingclock.ui.sheets.AddBookSheet
-import app.readingclock.ui.sheets.BookActionsSheet
-import app.readingclock.ui.sheets.PastBooksSheet
-import app.readingclock.ui.sheets.SummarySheet
 import app.readingclock.ui.sheets.EditAdjustmentSheet
-import app.readingclock.ui.sheets.EditBookSheet
 import app.readingclock.ui.sheets.EditSessionSheet
 import app.readingclock.ui.sheets.LogSessionSheet
-import app.readingclock.ui.sheets.NotePageSheet
-import app.readingclock.ui.sheets.OtherStart
 import app.readingclock.ui.sheets.choosableBooks
 import app.readingclock.ui.sheets.clockChange
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
+import java.time.ZoneId
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.time.ZoneId
 
 private sealed interface TodaySheet {
     data object AddBook : TodaySheet
-    data class Actions(val book: Book) : TodaySheet
-    data class EditBook(val book: Book, val otherStart: OtherStart? = null) : TodaySheet
     data class EditSession(val session: Session) : TodaySheet
     data class EditAdjustment(val adjustment: Adjustment) : TodaySheet
     data object LogSession : TodaySheet
-    data object PastBooks : TodaySheet
-    data class Summary(val bookId: Long, val justFinished: Boolean) : TodaySheet
-    /** [sessionId] is the session just stopped, or null when opened from the pages message. */
-    data class NotePage(val sessionId: Long?, val bookId: Long) : TodaySheet
+    data class OfBook(val sheet: BookSheet) : TodaySheet
 }
 
 /** Index of the Rolodex header in the Today list, for the widget's book-strip deep link. */
@@ -121,7 +118,9 @@ fun TodayScreen(
     showMessage: (String) -> Unit,
     showLinkMessage: (message: String, action: String, url: String) -> Unit,
     openLink: (String) -> Unit,
+    offerFinish: (Book) -> Unit,
     openBackupSettings: () -> Unit,
+    onBook: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snap by remember { app.timerRepository.observe() }.collectAsState(initial = null)
@@ -129,8 +128,8 @@ fun TodayScreen(
     // Null until loaded, then "" when never closed, so the message can't flash up first.
     val hintClosedDay by remember { app.prefs.pagesHintClosedDay.map { it.orEmpty() } }.collectAsState(initial = null)
     val reading by remember { app.database.books().observeReading() }.collectAsState(initial = null)
-    val allBooks by remember { app.database.books().observeAll() }.collectAsState(initial = emptyList())
-    val allSessions by remember { app.database.sessions().observeAll() }.collectAsState(initial = emptyList())
+    val loadedBooks by remember { app.database.books().observeAll() }.collectAsState(initial = null)
+    val loadedSessions by remember { app.database.sessions().observeAll() }.collectAsState(initial = null)
     val allAdjustments by remember { app.database.adjustments().observeAll() }.collectAsState(initial = emptyList())
     val pastReads by remember { app.database.reads().observeAll() }.collectAsState(initial = emptyList())
     val now by rememberNow(1000, active = snap?.isRunning == true)
@@ -155,17 +154,21 @@ fun TodayScreen(
         onRolodexHandled()
     }
 
+    // All at once: a list that starts out shorter would lose its place on the way back from a book's page.
     val s = snap ?: return
-    val booksNow = reading ?: emptyList()
+    val booksNow = reading ?: return
+    val allBooks = loadedBooks ?: return
+    val allSessions = loadedSessions ?: return
     val dayKey = s.dayKey
     val daySessions = allSessions.filter { it.dayKey == dayKey }
     val dayAdjustments = allAdjustments.filter { it.dayKey == dayKey }
     // The whole history is only added up when it changes; each tick just adds the running session.
     val closedSeconds = remember(allSessions, allAdjustments) { BookTime.closedSeconds(allSessions, allAdjustments) }
     val totals = BookTime.totals(closedSeconds, allSessions.lastOrNull { it.endEpochMs == null }, now)
-    val pages = remember(allBooks, allSessions) {
+    val paceFrom = settings?.paceFrom ?: Settings().paceFrom
+    val pages = remember(allBooks, allSessions, paceFrom) {
         val byBook = allSessions.groupBy { it.bookId }
-        allBooks.mapNotNull { b -> Pages.progress(b, byBook[b.id].orEmpty())?.let { b.id to it } }.toMap()
+        allBooks.mapNotNull { b -> Pages.progress(b, byBook[b.id].orEmpty(), paceFrom)?.let { b.id to it } }.toMap()
     }
     val titles = allBooks.associateBy { it.id }
 
@@ -175,7 +178,7 @@ fun TodayScreen(
         else app.appScope.launch {
             val stopped = app.timerRepository.pause()
             val bookId = stopped?.bookId
-            if (bookId != null && settings?.pagePrompt == true) sheet = TodaySheet.NotePage(stopped.id, bookId)
+            if (bookId != null && settings?.pagePrompt == true) sheet = TodaySheet.OfBook(BookSheet.NotePage(stopped.id, bookId))
             app.timerEffects.refresh()
         }
     }
@@ -197,7 +200,7 @@ fun TodayScreen(
             SectionHeader("Reading now", "+ Add book", { sheet = TodaySheet.AddBook }, Modifier.padding(top = 12.dp))
         }
         if (booksNow.isEmpty()) {
-            item(key = "rolodex-empty") { EmptyRolodex { sheet = TodaySheet.AddBook } }
+            item(key = "rolodex-empty") { AddFirstBook(first = allBooks.isEmpty()) { sheet = TodaySheet.AddBook } }
         }
         booksNow.forEachIndexed { i, book ->
             item(key = "b${book.id}") {
@@ -214,21 +217,15 @@ fun TodayScreen(
                     progress = pages[book.id]?.shownAfter(readSeconds, minSeconds)?.text,
                     hintBelow = hint,
                     onClick = { app.clockChange { setActiveBook(if (active) null else book.id) } },
-                    onActions = { sheet = TodaySheet.Actions(book) },
+                    onProgress = { onBook(book.id) },
+                    onActions = { sheet = TodaySheet.OfBook(BookSheet.Actions(book)) },
                 )
                 if (hint) {
                     PagesHint(
-                        onAdd = { sheet = TodaySheet.NotePage(null, book.id) },
+                        onAdd = { sheet = TodaySheet.OfBook(BookSheet.NotePage(null, book.id)) },
                         onDismiss = { app.appScope.launch { app.prefs.setPagesHintClosedDay(dayKey) } },
                     )
                 }
-            }
-        }
-        item(key = "goodreads-shelf") { ShelfLink(underBooks = booksNow.isNotEmpty()) { openLink(GoodreadsLinks.SHELF_URL) } }
-        val pastCount = allBooks.count { it.status != BookStatus.READING }
-        if (pastCount > 0) {
-            item(key = "past-books") {
-                SectionHeader("Finished and archived · $pastCount", "Show", { sheet = TodaySheet.PastBooks }, Modifier.padding(top = 12.dp))
             }
         }
         item(key = "log-divider") { Hairline(Modifier.padding(top = 8.dp)) }
@@ -260,11 +257,6 @@ fun TodayScreen(
 
     val close = { sheet = null }
     val resetHour = settings?.resetHour ?: Settings.DEFAULT_RESET_HOUR
-    /** [finishing]: the book is being marked as finished, which its copy here may not show yet. */
-    fun summariesOf(book: Book, finishing: Boolean = false) = Reads.summaries(
-        book, pastReads, allSessions, allAdjustments, ZoneId.systemDefault(), resetHour, now,
-        withLatest = finishing || book.status != BookStatus.READING,
-    )
     when (val open = sheet) {
         null -> {}
         TodaySheet.AddBook -> AddBookSheet(
@@ -272,54 +264,14 @@ fun TodayScreen(
             onAdded = { showLinkMessage("Added ${it.title}", "Add on Goodreads", GoodreadsLinks.book(it.title, it.author, it.isbn)) },
             onDismiss = close,
         )
-        TodaySheet.PastBooks -> PastBooksSheet(
-            allBooks.filter { it.status != BookStatus.READING }.sortedByDescending { Reads.lastFinishMs(it, pastReads) ?: it.createdEpochMs },
-            pastReads, totals, onOpen = { sheet = TodaySheet.Actions(it) }, onDismiss = close,
-        )
-        is TodaySheet.Actions -> BookActionsSheet(
-            app, open.book,
-            onEdit = { sheet = TodaySheet.EditBook(open.book) },
-            canStopAgain = Reads.canUndo(open.book, pastReads, allSessions, allAdjustments),
-            onSummary = if (summariesOf(open.book).isNotEmpty()) { { sheet = TodaySheet.Summary(open.book.id, justFinished = false) } } else null,
-            onFinished = {
-                val b = open.book
-                // The summary has the Goodreads link; a read without any time has no summary.
-                if (summariesOf(b, finishing = true).any { it.number == it.of }) sheet = TodaySheet.Summary(b.id, justFinished = true)
-                else {
-                    close()
-                    showLinkMessage("Finished ${b.title}", "Update Goodreads", GoodreadsLinks.book(b.title, b.author, b.isbn))
-                }
-            },
-            onDone = showMessage, onDismiss = close,
-        )
-        is TodaySheet.EditBook -> EditBookSheet(
-            app, open.book, pages[open.book.id]?.currentPage?.takeIf { !Pages.needsCurrentPage(open.book, allSessions) }, open.otherStart, close,
-        )
         is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), pastReads, close)
         is TodaySheet.EditAdjustment -> EditAdjustmentSheet(
             app, open.adjustment, choosableBooks(booksNow, allBooks, open.adjustment.bookId), pastReads, s.stepSeconds, close,
         )
-        is TodaySheet.NotePage -> titles[open.bookId]?.let { book ->
-            // A start page is no answer to "what page are you on" once the book has been timed.
-            val lastPage = pages[book.id]?.currentPage
-                ?.takeIf { open.sessionId != null || !Pages.needsCurrentPage(book, allSessions) }
-            // After stopping, only until the first page is noted: it would be a nag every time.
-            val askStart = StartPage.known(book) == null && (open.sessionId == null || Pages.needsCurrentPage(book, allSessions))
-            NotePageSheet(
-                app, open.sessionId, book, lastPage,
-                onOtherStart = if (askStart) { page, total -> sheet = TodaySheet.EditBook(book, OtherStart(page, total)) } else null,
-                onDismiss = close,
-            )
-        }
-        is TodaySheet.Summary -> titles[open.bookId]?.let { book ->
-            summariesOf(book, finishing = open.justFinished).takeIf { it.isNotEmpty() }?.let { reads ->
-                SummarySheet(
-                    book, reads,
-                    onGoodreads = if (open.justFinished) { { close(); openLink(GoodreadsLinks.book(book.title, book.author, book.isbn)) } } else null,
-                    onDismiss = close,
-                )
-            }
-        }
+        is TodaySheet.OfBook -> BookSheets(
+            app, open.sheet, BookTables(allBooks, pastReads, allSessions, allAdjustments, resetHour, now),
+            onOpen = { sheet = it?.let(TodaySheet::OfBook) }, showMessage, showLinkMessage, openLink, offerFinish, onProgress = onBook,
+        )
         TodaySheet.LogSession -> {
             val zone = ZoneId.systemDefault()
             val todayKey = DayRules.dayKey(System.currentTimeMillis(), zone, resetHour)
@@ -373,9 +325,20 @@ private fun Controls(s: TimerSnapshot, onStep: (Boolean) -> Unit, onToggle: () -
     }
 }
 
+/** The dot after the title of the active book. It grows with the text. */
+private val DOT = 6.sp
+
+/** Right after the end of the last line of [title], halfway up its small letters, also when it is cut off. */
+private fun DrawScope.dotAfter(title: TextLayoutResult, color: Color) {
+    val last = title.lineCount - 1
+    val dot = DOT.toPx()
+    drawCircle(color, dot / 2, Offset(title.getLineRight(last) + dot * 1.4f, title.getLineBaseline(last) - dot * 0.6f))
+}
+
 /**
  * One book in the Rolodex list: small cover, title with the time read at the end of its line, author,
- * and the page reached when known, which gets the full width. At large text sizes the time goes last.
+ * and the page reached when known, with the way to the book's page at its end. At large text sizes the
+ * time goes last. The active book has a dot after its title.
  * Tap makes it the active book (tap again to clear); the ⋮ button or a long-press opens finish, edit
  * and archive.
  */
@@ -389,6 +352,7 @@ private fun RolodexRow(
     /** The pages message follows, and belongs closer to the book than to the line under it. */
     hintBelow: Boolean,
     onClick: () -> Unit,
+    onProgress: () -> Unit,
     onActions: () -> Unit,
 ) {
     val t = tokens
@@ -400,7 +364,10 @@ private fun RolodexRow(
         Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onActions, onLongClickLabel = "Book actions")
-            .semantics { contentDescription = listOfNotNull(book.title, if (active) "reading now" else null, progress).joinToString() }
+            .semantics {
+                contentDescription = listOfNotNull(book.title, progress).joinToString()
+                selected = active
+            }
             .padding(start = 20.dp, top = 8.dp, bottom = if (hintBelow) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -414,9 +381,14 @@ private fun RolodexRow(
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row {
+                var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
                 Text(
                     book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).alignByBaseline(),
+                    onTextLayout = { laidOut = it },
+                    // Every title leaves room for the dot, so that none changes when another book is chosen.
+                    modifier = Modifier.weight(1f).alignByBaseline()
+                        .drawBehind { if (active) laidOut?.let { dotAfter(it, t.accent) } }
+                        .padding(end = with(LocalDensity.current) { (DOT * 2).toDp() }),
                 )
                 if (!stacked) time(Modifier.padding(start = 8.dp).alignByBaseline())
             }
@@ -424,7 +396,10 @@ private fun RolodexRow(
                 book.author.ifBlank { "Unknown author" },
                 style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (progress != null) Text(progress, style = Type.captionMedium, color = t.inkSecondary)
+            if (progress != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(progress, style = Type.captionMedium, color = t.inkSecondary, modifier = Modifier.weight(1f))
+                ProgressButton(onProgress)
+            }
             if (stacked) time(Modifier)
         }
         Box(
@@ -439,6 +414,34 @@ private fun RolodexRow(
         }
     }
 }
+
+/**
+ * Opens the book's page, at the end of the line with the page. It takes no more room than its icon, and
+ * its touch area reaches past that to the left and upwards, not into the ⋮ or the row below.
+ */
+@Composable
+private fun ProgressButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .layout { measurable, _ ->
+                val touch = 48.dp.roundToPx()
+                // No taller than a line of text, which leaves the row as high as it was.
+                val height = 16.dp.roundToPx()
+                val width = 6.dp.roundToPx() + GRAPH.roundToPx()
+                val placeable = measurable.measure(Constraints.fixed(touch, touch))
+                layout(width, height) { placeable.place(width - touch, height + 9.dp.roundToPx() - touch) }
+            }
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Progress" },
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        // The icon has a small margin of its own: moved by it, the line ends where the time above it does.
+        Icon(painterResource(R.drawable.app_ic_graph), null, tint = tokens.accent, modifier = Modifier.padding(bottom = 7.dp).offset(x = 2.dp).size(GRAPH))
+    }
+}
+
+private val GRAPH = 20.dp
 
 /** Under the book being read, once its time left could be shown but for the total or the current page. Closing it hides it until the next day. */
 @Composable
@@ -462,48 +465,6 @@ private fun PagesHint(onAdd: () -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun EmptyRolodex(onAdd: () -> Unit) {
-    val t = tokens
-    Box(
-        Modifier
-            .padding(horizontal = 20.dp)
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(t.surfaceElevated)
-            .clickable(role = Role.Button, onClick = onAdd)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text("Add your first book", style = Type.body, color = t.inkPrimary)
-    }
-}
-
-/**
- * Opens the user's currently-reading shelf on Goodreads. It is the last row of the book list: a line
- * above it as between books, the icon under the covers and the label under the titles. Without books
- * there is nothing to line up with, and it starts at the margin.
- */
-@Composable
-private fun ShelfLink(underBooks: Boolean, onClick: () -> Unit) {
-    val t = tokens
-    if (underBooks) Hairline(Modifier.padding(horizontal = 20.dp))
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClickLabel = "open your currently reading books in Goodreads", onClick = onClick)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(if (underBooks) 40.dp else 20.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.app_ic_bookshelf), null, tint = t.accent, modifier = Modifier.offset(x = if (underBooks) 0.dp else (-2).dp).size(20.dp))
-        }
-        Text("Goodreads shelf", style = Type.captionMedium, color = t.accent, modifier = Modifier.padding(start = if (underBooks) 12.dp else 8.dp))
-    }
-}
-
-@Composable
 private fun LogRow(
     spine: String?,
     title: @Composable () -> Unit,
@@ -511,6 +472,7 @@ private fun LogRow(
     trailing: String?,
     onClick: () -> Unit,
     trailingAccent: Boolean = false,
+    subtitleLines: Int = 1,
 ) {
     val t = tokens
     Row(
@@ -524,26 +486,30 @@ private fun LogRow(
         SpineBar(spine)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             title()
-            Text(subtitle, style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = Type.caption, color = t.inkSecondary, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) Text(trailing, style = Type.bodyBold, color = if (trailingAccent) t.accent else t.inkPrimary)
     }
 }
 
+/** With [day], in a list of one book, that takes the place of its title, and the page noted is there too. */
 @Composable
-fun SessionRow(session: Session, book: Book?, now: Long, onClick: () -> Unit) {
+fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, onClick: () -> Unit) {
     val t = tokens
     val running = session.endEpochMs == null
     LogRow(
         spine = book?.spineColor,
         title = {
-            if (book != null) {
+            if (day != null) {
+                Text(day, style = Type.body, color = t.inkPrimary)
+            } else if (book != null) {
                 Text(book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
                 Text("Unassigned", style = Type.body, color = t.inkSecondary)
             }
         },
-        subtitle = formatTimeRange(session.startEpochMs, session.endEpochMs, hours24),
+        subtitle = formatTimeRange(session.startEpochMs, session.endEpochMs, hours24) + if (day != null && session.endPage != null) " · Page ${session.endPage}" else "",
+        subtitleLines = if (day != null) 2 else 1,
         trailing = Durations.short(History.sessionSeconds(session, now)),
         onClick = onClick,
         trailingAccent = running,
@@ -551,11 +517,11 @@ fun SessionRow(session: Session, book: Book?, now: Long, onClick: () -> Unit) {
 }
 
 @Composable
-fun AdjustmentRow(adjustment: Adjustment, book: Book?, onClick: () -> Unit) {
+fun AdjustmentRow(adjustment: Adjustment, book: Book?, day: String? = null, onClick: () -> Unit) {
     LogRow(
         spine = book?.spineColor,
         title = { Text("${Durations.signed(adjustment.deltaSeconds)} · Adjustment", style = Type.body, color = tokens.inkPrimary) },
-        subtitle = formatTime(adjustment.createdEpochMs, hours24) + (book?.let { " · ${it.title}" } ?: ""),
+        subtitle = if (day != null) day else formatTime(adjustment.createdEpochMs, hours24) + (book?.let { " · ${it.title}" } ?: ""),
         trailing = null,
         onClick = onClick,
     )

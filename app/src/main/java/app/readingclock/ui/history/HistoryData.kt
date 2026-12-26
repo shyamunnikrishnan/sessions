@@ -21,10 +21,12 @@ import app.readingclock.domain.GoalDays
 import app.readingclock.domain.History
 import app.readingclock.domain.Pages
 import app.readingclock.domain.ReadSummary
+import app.readingclock.domain.ReadingSpeed
 import app.readingclock.domain.Reads
 import app.readingclock.domain.Report
 import app.readingclock.domain.Reports
 import app.readingclock.domain.Stats
+import app.readingclock.domain.WorkedOutSpeed
 import app.readingclock.ui.rememberNow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -44,7 +46,7 @@ private class Tables(
     val running: Boolean,
 )
 
-/** What the History and Stats tabs draw, as far as it takes a pass over the whole history to work out. */
+/** What Books, History and Stats draw, as far as it takes a pass over the whole history to work out. */
 internal class HistoryData(
     val settings: Settings,
     val now: Long,
@@ -80,6 +82,7 @@ internal class HistoryData(
     /** Of all time when [year] is null. As slow as [report]. */
     fun stats(year: Int?, weekStart: DayOfWeek): Stats = Stats.of(
         year, todayKey, totals, goals, fallbackGoal, books, sessions, adjustments, finishes, pagesByDay, weekStart, zone, now,
+        workedOutSpeed.takeIf { year == null },
     )
 
     /** The years Stats can show, oldest first. */
@@ -92,6 +95,9 @@ internal class HistoryData(
     fun summaries(bookId: Long): List<ReadSummary> = booksById[bookId]?.let {
         Reads.summaries(it, reads, sessions, adjustments, zone, settings.resetHour, now)
     }.orEmpty()
+
+    /** Over all time, whatever is shown. */
+    val workedOutSpeed: WorkedOutSpeed? by lazy { ReadingSpeed.workedOut(books, reads, sessions, adjustments) }
 
     /** Sessions and adjustments of one day, in time order. */
     fun entries(dayKey: String): List<Any> =

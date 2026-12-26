@@ -4,18 +4,19 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.room.withTransaction
+import app.readingclock.domain.ReadingSpeed
 import app.readingclock.timer.TimerRepository
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Saves everything to one zip, and replaces everything from one. */
 class Backup(
@@ -156,6 +157,7 @@ class Backup(
         timer.exclusively {
             val oldFiles = covers.listFiles().orEmpty().toList()
             val oldSettings = prefs.current()
+            val speedTold = prefs.speedTold()
             val added = mutableListOf<File>()
             try {
                 // New names, so the old covers stay until the restore is final and no image cached
@@ -182,12 +184,15 @@ class Backup(
                     dao.insertSessions(pending.data.sessions)
                     dao.insertAdjustments(pending.data.adjustments)
                     dao.insertGoals(pending.data.goals)
+                    // A speed that comes with a backup is nothing new.
+                    if (pending.data.run { ReadingSpeed.workedOut(books, reads, sessions, adjustments) } != null) prefs.setSpeedTold(true)
                     // Last, so that failing to write the settings also rolls back the database.
                     writeSettings(pending.data.settings)
                 }
             } catch (e: Throwable) {
                 added.forEach { it.delete() }
                 runCatching { writeSettings(oldSettings) }
+                runCatching { prefs.setSpeedTold(speedTold) }
                 throw e
             } finally {
                 discard()
@@ -209,6 +214,11 @@ class Backup(
         prefs.setTimeLeftEnabled(s.timeLeftEnabled)
         prefs.setAccent(s.accentSource, s.accentColor)
         prefs.setQuietWhileReading(s.quietWhileReading)
+        prefs.setPaceFrom(s.paceFrom)
+        prefs.setReadingSpeed(s.readingSpeed, s.ownReadingSpeed)
+        prefs.setReadingTime(s.timeBasis, s.timeSpan, s.hoursAWeek)
+        prefs.setShowUsualSpeed(s.showUsualSpeed)
+        prefs.setPaceInWords(s.paceInWords)
         prefs.setActiveBookId(s.activeBookId)
     }
 }

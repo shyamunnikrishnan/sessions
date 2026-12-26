@@ -47,7 +47,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +60,8 @@ import app.readingclock.domain.DayStat
 import app.readingclock.domain.Durations
 import app.readingclock.domain.History
 import app.readingclock.domain.LongHistory
+import app.readingclock.ui.ARROW_END
+import app.readingclock.ui.ArrowAction
 import app.readingclock.ui.BookCover
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
@@ -71,6 +72,7 @@ import app.readingclock.ui.formatShortDay
 import app.readingclock.ui.sheets.EditAdjustmentSheet
 import app.readingclock.ui.sheets.EditSessionSheet
 import app.readingclock.ui.sheets.choosableBooks
+import app.readingclock.ui.stats.StatsScreen
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import app.readingclock.ui.today.AdjustmentRow
@@ -91,10 +93,11 @@ private val monthLabel = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 /**
  * History: Week (the default) and Month, each with a summary, a chart to pick a day from, and the
  * Daily log / Time per book switcher. Week also has the consistency line, the only place streaks
- * appear. Month opens the month's report. Years and all time are in Stats.
+ * appear. Month opens the month's report. "Detailed stats" opens Stats, with years and all time, which
+ * takes the place of History until [onStats] is told otherwise.
  */
 @Composable
-fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
+fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -> Unit, showMessage: (String) -> Unit, modifier: Modifier = Modifier) {
     val t = tokens
     var range by rememberSaveable { mutableStateOf(Range.WEEK) }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
@@ -116,6 +119,10 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val weekStart = remember(locale) { firstDayOfWeek(locale) }
 
+    if (statsOpen) {
+        StatsScreen(data, onBack = { onStats(false) }, showMessage, modifier)
+        return
+    }
     openMonth?.let { month ->
         val back = { openMonth = null }
         val worked = rememberWorkedOut(data, month) { data.report(YearMonth.parse(month)) } ?: return
@@ -154,23 +161,25 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
                 Box(Modifier.heightIn(min = 56.dp), contentAlignment = Alignment.CenterStart) {
                     Text("History", style = Type.title, color = t.inkPrimary)
                 }
-                when (range) {
-                    Range.WEEK -> Pager(
-                        label = if (weekOffset == 0) "This week" else "${formatShortDay(week.days.first().dayKey)} – ${formatShortDay(week.days.last().dayKey)}",
-                        unit = "week",
-                        canGoBack = true,
-                        canGoForward = weekOffset > 0,
-                        onBack = { weekOffset++ },
-                        onForward = { weekOffset-- },
-                    )
-                    Range.MONTH -> Pager(
-                        label = shownMonth.format(monthLabel),
-                        unit = "month",
-                        canGoBack = monthOffset < LongHistory.monthsBack(todayKey, data.totals),
-                        canGoForward = monthOffset > 0,
-                        onBack = { showMonth(monthOffset + 1) },
-                        onForward = { showMonth(monthOffset - 1) },
-                    )
+                Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    when (range) {
+                        Range.WEEK -> Pager(
+                            label = if (weekOffset == 0) "This week" else "${formatShortDay(week.days.first().dayKey)} – ${formatShortDay(week.days.last().dayKey)}",
+                            unit = "week",
+                            canGoBack = true,
+                            canGoForward = weekOffset > 0,
+                            onBack = { weekOffset++ },
+                            onForward = { weekOffset-- },
+                        )
+                        Range.MONTH -> Pager(
+                            label = shownMonth.format(monthLabel),
+                            unit = "month",
+                            canGoBack = monthOffset < LongHistory.monthsBack(todayKey, data.totals),
+                            canGoForward = monthOffset > 0,
+                            onBack = { showMonth(monthOffset + 1) },
+                            onForward = { showMonth(monthOffset - 1) },
+                        )
+                    }
                 }
             }
             Segmented(
@@ -189,18 +198,16 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
                 Summary(week.goalsMet, week.goalDays, week.daysRead, 7, week.totalSeconds, week.averageSeconds, week.bestSeconds)
                 val c = data.consistency
                 // With goals switched off there are no goal days, so no line.
-                if (c.goalDays > 0) {
-                    Text(
-                        (if (c.goalDays == c.windowDays) "${c.metDays} of last ${c.windowDays} days met" else "${c.metDays} of ${c.goalDays} recent goal days met") +
-                            if (c.currentStreak == 0) "" else " · ${c.currentStreak}-day streak",
-                        style = Type.caption, color = t.inkSecondary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
+                val line = if (c.goalDays == 0) null else {
+                    (if (c.goalDays == c.windowDays) "${c.metDays} of last ${c.windowDays} days met" else "${c.metDays} of ${c.goalDays} recent goal days met") +
+                        if (c.currentStreak == 0) "" else " · ${c.currentStreak}-day streak"
                 }
+                StatsLink(line) { onStats(true) }
             } else {
                 Summary(month.goalsMet, month.goalDays, month.daysRead, month.countedDays, month.totalSeconds, month.averageSeconds, month.bestSeconds)
+                StatsLink(null) { onStats(true) }
             }
-            Hairline(Modifier.padding(top = 8.dp))
+            Hairline()
         }
         item {
             if (range == Range.WEEK) {
@@ -262,11 +269,16 @@ fun HistoryScreen(app: ReadingClockApp, modifier: Modifier = Modifier) {
         }
     }
 
-    val close = { editing = null }
+    EditEntrySheet(app, editing, data) { editing = null }
+}
+
+/** Edits or deletes [entry], a session or an adjustment. Nothing for null. */
+@Composable
+internal fun EditEntrySheet(app: ReadingClockApp, entry: Any?, data: HistoryData, onDismiss: () -> Unit) {
     val reading = data.books.filter { it.status == BookStatus.READING }
-    when (val e = editing) {
-        is Session -> EditSessionSheet(app, e, choosableBooks(reading, data.books, e.bookId), data.reads, close)
-        is Adjustment -> EditAdjustmentSheet(app, e, choosableBooks(reading, data.books, e.bookId), data.reads, data.settings.stepSeconds, close)
+    when (entry) {
+        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.reads, onDismiss)
+        is Adjustment -> EditAdjustmentSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.reads, data.settings.stepSeconds, onDismiss)
         else -> {}
     }
 }
@@ -316,6 +328,19 @@ private fun LazyListScope.dayLog(
     }
 }
 
+/** "Detailed stats" at the end of the row under the four figures, after [line] if there is one. */
+@Composable
+private fun StatsLink(line: String?, onClick: () -> Unit) {
+    val t = tokens
+    if (line != null && LocalDensity.current.fontScale >= 1.3f) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Text(line, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(top = 8.dp))
+        ArrowAction("Detailed stats", onClick, Modifier.flushStart())
+    } else Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = ARROW_END), verticalAlignment = Alignment.CenterVertically) {
+        Text(line.orEmpty(), style = Type.caption, color = t.inkSecondary, modifier = Modifier.weight(1f))
+        ArrowAction("Detailed stats", onClick)
+    }
+}
+
 @Composable
 internal fun QuietLine(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -339,12 +364,12 @@ internal fun BookTimeRow(book: Book?, seconds: Long, activeDays: Int, status: St
  * Without a [book] it says [name], or "Unassigned", in line with the titles of the rows around it.
  */
 @Composable
-internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, trailing: @Composable () -> Unit) {
+internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
     val t = tokens
     val stacked = LocalDensity.current.fontScale >= 1.3f
     val detail = details.filter { it.isNotBlank() }.joinToString(" · ")
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val coverSize = Modifier.width(40.dp)

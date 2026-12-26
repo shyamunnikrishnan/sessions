@@ -65,7 +65,7 @@ object WidgetDataLoader {
         val book = app.database.books().get(id) ?: return null
         val sessions = app.database.sessions().closedForBook(id)
         val readSeconds = BookTime.closedSeconds(sessions, app.database.adjustments().all())[id] ?: 0
-        val progress = Pages.progress(book, sessions)?.shownAfter(readSeconds, settings.timeLeftAfterSeconds)
+        val progress = Pages.progress(book, sessions, settings.paceFrom)?.shownAfter(readSeconds, settings.timeLeftAfterSeconds)
         return WidgetBook(
             pageText = progress?.pageText,
             timeLeftText = progress?.timeLeftText?.replaceFirstChar { it.uppercase() },

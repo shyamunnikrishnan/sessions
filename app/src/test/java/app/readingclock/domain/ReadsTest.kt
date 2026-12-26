@@ -51,9 +51,9 @@ class ReadsTest {
         assertEquals(listOf(1, 2, 3), all.map { it.number })
         assertTrue(all.all { it.of == 3 })
         // 300 pages from page 101 in 10 hours; 400 in 10 hours; 40 in one hour, noted.
-        assertEquals(BookSummary(36_600, 1, 2, "2026-03-01", "2026-03-20", true, 30), all[0].summary)
-        assertEquals(BookSummary(36_000, 2, 2, "2026-06-01", "2026-06-30", true, 40), all[1].summary)
-        assertEquals(BookSummary(5_460, 2, 3, "2026-09-01", "2026-09-05", true, 40), all[2].summary)
+        assertEquals(BookSummary(36_600, 1, 2, "2026-03-01", "2026-03-20", true, 30, 36_000, pagesOfPart = 301), all[0].summary)
+        assertEquals(BookSummary(36_000, 2, 2, "2026-06-01", "2026-06-30", true, 40, 18_000), all[1].summary)
+        assertEquals(BookSummary(5_460, 2, 3, "2026-09-01", "2026-09-05", true, 40, 2_700), all[2].summary)
     }
 
     @Test fun `while a book is read again only its finished reads are summed up`() {

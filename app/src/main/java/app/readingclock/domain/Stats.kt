@@ -79,6 +79,8 @@ data class Stats(
     val languages: List<LanguageTotal>,
     /** In the order they were finished. */
     val finishes: List<BookFinish>,
+    /** For all time, once there are books enough. */
+    val speed: WorkedOutSpeed? = null,
 ) {
     val isEmpty: Boolean get() = seconds <= 0 && finishes.isEmpty()
 
@@ -119,6 +121,7 @@ data class Stats(
             weekStart: DayOfWeek,
             zone: ZoneId,
             nowEpochMs: Long,
+            speed: WorkedOutSpeed? = null,
         ): Stats {
             val ownTotals = totals.filterKeys { inYear(year, it) }
             val ownSessions = sessions.filter { inYear(year, it.dayKey) }
@@ -170,6 +173,7 @@ data class Stats(
                 readAgain = ownFinishes.filter { it.number > 1 }.asReversed().distinctBy { it.book.id }.asReversed(),
                 languages = languages(all.books),
                 finishes = ownFinishes,
+                speed = speed,
             )
         }
 

@@ -18,6 +18,10 @@ data class BookSummary(
     val lastDay: String,
     val finished: Boolean,
     val pagesPerHour: Int?,
+    /** Over the sessions that are over; null without one. */
+    val averageSessionSeconds: Long? = null,
+    /** How many pages this read covered, when it wasn't the whole book. */
+    val pagesOfPart: Int? = null,
 ) {
     companion object {
         /**
@@ -33,6 +37,7 @@ data class BookSummary(
             val seconds = own.sumOf { History.sessionSeconds(it, nowEpochMs) } + extra.sumOf { it.deltaSeconds }
             val days = History.dayTotals(own, extra, nowEpochMs).filterValues { it > 0 }.keys
             if (seconds <= 0 || days.isEmpty()) return null
+            val over = own.filter { it.endEpochMs != null }
             val finishedMs = book.finishedEpochMs?.takeIf { book.status == BookStatus.FINISHED }
             return BookSummary(
                 seconds = seconds,
@@ -42,6 +47,8 @@ data class BookSummary(
                 lastDay = finishedMs?.let { DayRules.dayKey(it, zone, resetHour) } ?: days.max(),
                 finished = finishedMs != null,
                 pagesPerHour = Pages.perHour(book, sessions, readId),
+                averageSessionSeconds = if (over.isEmpty()) null else over.sumOf { History.sessionSeconds(it, nowEpochMs) } / over.size,
+                pagesOfPart = PagesToRead.countOfPart(book, over.filter { it.endPage != null }.maxByOrNull { it.startEpochMs }?.endPage),
             )
         }
     }
