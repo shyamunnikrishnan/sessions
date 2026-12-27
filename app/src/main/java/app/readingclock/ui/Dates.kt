@@ -13,6 +13,7 @@ private val time24 = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val time12 = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val time12Bare = DateTimeFormatter.ofPattern("h:mm", Locale.US)
 private val dayHeader = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val weekday = DateTimeFormatter.ofPattern("EEE d", Locale.US)
 private val longDay = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 private val monthDay = DateTimeFormatter.ofPattern("MMMM d", Locale.US)
 private val monthDayYear = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
@@ -45,6 +46,9 @@ fun formatTimeRange(startMs: Long, endMs: Long?, hours24: Boolean, zone: ZoneId 
 /** "Tue, Dec 15" for a day key. */
 fun formatDayHeader(dayKey: String): String = LocalDate.parse(dayKey).format(dayHeader)
 
+/** "Tue 15" for a day key. */
+fun formatWeekday(dayKey: String): String = LocalDate.parse(dayKey).format(weekday)
+
 /** "Dec 15" for a day key. */
 fun formatShortDay(dayKey: String): String = LocalDate.parse(dayKey).format(shortDay)
 
@@ -58,10 +62,6 @@ fun formatFinishDay(day: LocalDate, today: LocalDate): String = when {
     day < today.plusMonths(6) -> day.format(monthDay)
     else -> day.format(monthDayYear)
 }
-
-/** One-letter weekday for the bar chart: "W", "T", ... */
-fun weekdayLetter(dayKey: String): String =
-    LocalDate.parse(dayKey).dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.US)
 
 /** "4 AM", "12 PM", or "04:00", "12:00" */
 fun formatHourShort(hour: Int, hours24: Boolean): String =

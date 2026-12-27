@@ -97,10 +97,6 @@ class HistoryTest {
         assertEquals(1, week.goalsMet)
         assertEquals(6, week.goalDays)
         assertEquals(2, week.daysRead)
-        assertEquals(goal, History.goalLine(week.days, goal))
-        assertEquals(0, History.goalLine(History.week("2026-12-16", totals, emptyMap(), 0).days, 0))
-        // Goals off now, but this week still had one.
-        assertEquals(3600L, History.goalLine(History.week("2026-12-16", totals, mapOf("2026-12-15" to 3600L), 0).days, 0))
     }
 
     @Test fun bookTotalsKeepFinishedBooks() {

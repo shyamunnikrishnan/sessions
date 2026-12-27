@@ -23,6 +23,8 @@ class ReadingClockApp : Application() {
 
     val accents: app.readingclock.data.Accents by lazy { app.readingclock.data.Accents(this, database, prefs) { appScope.launch { timerEffects.refresh() } } }
 
+    val bookTones by lazy { app.readingclock.data.BookTones(this, database, appScope) }
+
     val pageLookup by lazy { app.readingclock.data.PageLookup(appScope, database, prefs, timerRepository) { timerEffects.refresh() } }
 
     /** Replaced by the widgets' refresher in [onCreate]. */

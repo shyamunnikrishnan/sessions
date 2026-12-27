@@ -53,6 +53,16 @@ data class TimerSnapshot(
     /** Time read today: never below zero. */
     fun readMs(nowEpochMs: Long): Long = (loggedMs + runningMs(nowEpochMs)).coerceAtLeast(0)
 
+    /**
+     * What Today says about the clock. Nothing before the first reading of the day, when nothing can be
+     * paused yet, unless there are books and none is chosen: [noBook].
+     */
+    fun status(noBook: Boolean): String = when {
+        isRunning -> if (noBook) "Reading, no book" else "Reading"
+        loggedMs > 0 -> if (noBook) "Paused, no book" else "Paused"
+        else -> if (noBook) "No book chosen" else ""
+    }
+
     /** Always false without a goal. */
     fun isPastGoal(nowEpochMs: Long): Boolean = hasGoal && readMs(nowEpochMs) >= goalMs
 

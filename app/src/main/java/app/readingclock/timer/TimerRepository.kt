@@ -8,6 +8,7 @@ import app.readingclock.data.DailyGoal
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
+import app.readingclock.domain.BookMove
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.Finishing
 import app.readingclock.domain.GoalDays
@@ -141,10 +142,31 @@ class TimerRepository(
             .forEach { db.dailyGoals().upsert(it) }
     }
 
-    /** Sets the book for the running session and for sessions started from now on. */
-    suspend fun setActiveBook(bookId: Long) = mutex.withLock {
+    /** The last one offered to split, to tell a slip that is put right. */
+    private var lastMove: BookMove? = null
+
+    /**
+     * Sets the book for the running session and for sessions started from now on. Returns the move when it took
+     * a running session from another book, so that it can be split there with [splitAt].
+     */
+    suspend fun setActiveBook(bookId: Long): BookMove? = mutex.withLock {
         prefs.setActiveBookId(bookId)
-        db.sessions().active()?.let { db.sessions().update(it.copy(bookId = bookId, readId = null)) }
+        val running = db.sessions().active() ?: return@withLock null
+        db.sessions().update(running.copy(bookId = bookId, readId = null))
+        BookMove.of(running, bookId, now(), lastMove).also { lastMove = it }
+    }
+
+    /**
+     * Gives the time before [move] back to the book it was read from, as a session of its own; the rest goes on as
+     * it is, and the day's total stays the same. Nothing when the session has been changed too much since.
+     */
+    suspend fun splitAt(move: BookMove) = mutex.withLock {
+        db.withTransaction {
+            val (before, after) = db.sessions().get(move.sessionId)?.let(move::split) ?: return@withTransaction
+            if (db.books().get(move.from) == null) return@withTransaction
+            db.sessions().insert(before)
+            db.sessions().update(after)
+        }
     }
 
     /** New reset hour for days from now on. Sessions keep the day key they were stored with. */
@@ -293,7 +315,7 @@ class TimerRepository(
         if (undone && prefs.current().activeBookId == bookId) prefs.setActiveBookId(null)
     }
 
-    /** Brings an archived book back with its time and pages. Active when there is no other, like a book just added. */
+    /** Brings a finished or archived book back with its time and pages. Active when there is no other, like a book just added. */
     suspend fun continueReading(bookId: Long) = mutex.withLock {
         val book = db.books().get(bookId) ?: return@withLock
         db.books().update(book.copy(status = BookStatus.READING, finishedEpochMs = null))

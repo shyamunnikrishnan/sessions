@@ -33,6 +33,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +67,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
+import app.readingclock.data.Book
+import app.readingclock.domain.BookColour
 import app.readingclock.domain.NamedColour
 import app.readingclock.domain.Rgb
 import app.readingclock.domain.SpineColors
@@ -375,14 +379,22 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
     }
 }
 
-/** The 6×24dp book spine bar in log rows. */
+/** The colour that stands for [book], or for time without one. Its cover's own arrives once that is on the phone. */
 @Composable
-fun SpineBar(color: String?, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(width = 6.dp, height = 24.dp)
-            .spineFill(color, RoundedCornerShape(2.dp)),
-    )
+fun bookColour(book: Book?): Color {
+    val t = tokens
+    if (book == null) return t.ringPaused
+    val tones = (LocalContext.current.applicationContext as ReadingClockApp).bookTones
+    val known by tones.all.collectAsState()
+    val url = book.coverUrl
+    LaunchedEffect(url) { if (url != null) tones.want(url) }
+    return Color(BookColour.of(book, url?.let(known::get), t.ground))
+}
+
+/** The 6×24dp bar in the colour of [book] in rows of its sessions. */
+@Composable
+fun BookMark(book: Book?, modifier: Modifier = Modifier) {
+    Box(modifier.size(width = 6.dp, height = 24.dp).background(bookColour(book), RoundedCornerShape(2.dp)))
 }
 
 /**
@@ -418,6 +430,7 @@ fun BookCover(title: String, spineColor: String, coverUrl: String?, modifier: Mo
                     val size = it.painter.intrinsicSize
                     bookShaped = size.isSpecified && size.width / size.height in 0.57f..0.78f
                     app.accents.coverShown(coverUrl)
+                    app.bookTones.coverShown(coverUrl)
                 },
                 modifier = Modifier.matchParentSize(),
             )

@@ -354,7 +354,7 @@ fun BookActionsSheet(
                     Hairline()
                 }
                 ActionRow("Back to reading", if (book.status == BookStatus.FINISHED) "Carries on where you were" else null) {
-                    app.clockChange { editBook(book.id) { it.copy(status = BookStatus.READING, finishedEpochMs = null) } }
+                    app.clockChange { continueReading(book.id) }
                     onDone("${book.title} is back in your books")
                     onDismiss()
                 }

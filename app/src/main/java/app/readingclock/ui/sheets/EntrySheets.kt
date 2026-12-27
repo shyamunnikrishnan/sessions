@@ -1,7 +1,6 @@
 package app.readingclock.ui.sheets
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,14 +59,13 @@ import app.readingclock.timer.TimerRepository
 import app.readingclock.ui.Pill
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.bleed
+import app.readingclock.ui.bookColour
 import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatTime
 import app.readingclock.ui.formatTimeRange
 import app.readingclock.ui.hours24
-import app.readingclock.ui.spineFill
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -186,7 +184,7 @@ private fun BookChip(book: Book?, label: String, on: Boolean, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (book != null) {
-            Box(Modifier.padding(end = 8.dp).height(16.dp).widthIn(min = 6.dp, max = 6.dp).spineFill(book.spineColor, RoundedCornerShape(2.dp)))
+            Box(Modifier.padding(end = 8.dp).height(16.dp).widthIn(min = 6.dp, max = 6.dp).background(bookColour(book), RoundedCornerShape(2.dp)))
             Text(label, style = Type.bookTitle, color = if (on) t.onAccent else t.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
         } else {
             Text(label, style = Type.body, color = if (on) t.onAccent else t.inkSecondary, maxLines = 1)

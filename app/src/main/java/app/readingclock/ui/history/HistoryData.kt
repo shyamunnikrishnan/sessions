@@ -8,14 +8,13 @@ import androidx.compose.runtime.remember
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
-import app.readingclock.data.BookStatus
 import app.readingclock.data.DailyGoal
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import app.readingclock.domain.BookFinish
-import app.readingclock.domain.BookTotal
 import app.readingclock.domain.Consistency
+import app.readingclock.domain.DayLines
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.GoalDays
 import app.readingclock.domain.History
@@ -26,6 +25,7 @@ import app.readingclock.domain.Reads
 import app.readingclock.domain.Report
 import app.readingclock.domain.Reports
 import app.readingclock.domain.Stats
+import app.readingclock.domain.TimePart
 import app.readingclock.domain.WorkedOutSpeed
 import app.readingclock.ui.rememberNow
 import kotlinx.coroutines.Dispatchers
@@ -61,8 +61,6 @@ internal class HistoryData(
     val sessionsByDay: Map<String, List<Session>>,
     val adjustmentsByDay: Map<String, List<Adjustment>>,
     val consistency: Consistency,
-    /** Books being read or ever finished, for the Time per book switcher. */
-    val bookTotals: List<BookTotal>,
     private val finishes: List<BookFinish>,
 ) {
     private val zone = ZoneId.systemDefault()
@@ -99,6 +97,10 @@ internal class HistoryData(
     /** Over all time, whatever is shown. */
     val workedOutSpeed: WorkedOutSpeed? by lazy { ReadingSpeed.workedOut(books, reads, sessions, adjustments) }
 
+    /** What one day's reading went to. */
+    fun parts(dayKey: String): List<TimePart> =
+        DayLines.parts(sessionsByDay[dayKey].orEmpty(), adjustmentsByDay[dayKey].orEmpty(), booksById, totals[dayKey] ?: 0, now)
+
     /** Sessions and adjustments of one day, in time order. */
     fun entries(dayKey: String): List<Any> =
         (sessionsByDay[dayKey].orEmpty().map { it.startEpochMs to it as Any } +
@@ -113,7 +115,6 @@ private fun build(tables: Tables, now: Long): HistoryData {
     // With goals switched off History mentions none, not even on days that had one. They are kept,
     // and show again when goals are switched back on.
     val goals = if (st.goalEnabled) GoalDays.of(tables.goals, todayKey, st.goalSeconds) else GoalDays.None
-    val readBefore = tables.reads.mapTo(HashSet()) { it.bookId }
     return HistoryData(
         settings = st,
         now = now,
@@ -128,10 +129,6 @@ private fun build(tables: Tables, now: Long): HistoryData {
         sessionsByDay = tables.sessions.groupBy { it.dayKey },
         adjustmentsByDay = tables.adjustments.groupBy { it.dayKey },
         consistency = History.consistency(todayKey, totals, goals.byDay, goals.before),
-        bookTotals = History.bookTotals(
-            tables.books.filter { it.status == BookStatus.READING || it.status == BookStatus.FINISHED || it.id in readBefore },
-            tables.sessions, tables.adjustments, now,
-        ),
         finishes = Reports.finishes(tables.books, tables.reads, ZoneId.systemDefault(), st.resetHour),
     )
 }

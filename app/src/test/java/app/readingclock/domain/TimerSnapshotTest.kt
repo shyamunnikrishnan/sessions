@@ -108,4 +108,14 @@ class TimerSnapshotTest {
         assertEquals(none, snap(42 * minute).redrawPlan(0, tick))
         assertEquals(none, snap(42 * minute, 0, goal = 0).redrawPlan(0, tick))
     }
+
+    @Test
+    fun nothingIsPausedBeforeTheFirstReadingOfTheDay() {
+        assertEquals("", snap(0).status(noBook = false))
+        assertEquals("No book chosen", snap(0).status(noBook = true))
+        assertEquals("Reading", snap(0, runningSince = 0).status(noBook = false))
+        assertEquals("Reading, no book", snap(0, runningSince = 0).status(noBook = true))
+        assertEquals("Paused", snap(minute).status(noBook = false))
+        assertEquals("Paused, no book", snap(minute).status(noBook = true))
+    }
 }

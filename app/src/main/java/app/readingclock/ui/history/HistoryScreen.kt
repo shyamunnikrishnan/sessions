@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,13 +39,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -56,19 +62,24 @@ import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
 import app.readingclock.data.BookStatus
 import app.readingclock.data.Session
+import app.readingclock.domain.DayLines
 import app.readingclock.domain.DayStat
 import app.readingclock.domain.Durations
 import app.readingclock.domain.History
 import app.readingclock.domain.LongHistory
+import app.readingclock.domain.TimePart
 import app.readingclock.ui.ARROW_END
 import app.readingclock.ui.ArrowAction
 import app.readingclock.ui.BookCover
+import app.readingclock.ui.BookMark
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.TextAction
+import app.readingclock.ui.bookColour
 import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatDayHeader
 import app.readingclock.ui.formatShortDay
+import app.readingclock.ui.formatWeekday
 import app.readingclock.ui.sheets.EditAdjustmentSheet
 import app.readingclock.ui.sheets.EditSessionSheet
 import app.readingclock.ui.sheets.choosableBooks
@@ -77,7 +88,6 @@ import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import app.readingclock.ui.today.AdjustmentRow
 import app.readingclock.ui.today.SessionRow
-import app.readingclock.ui.weekdayLetter
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -85,14 +95,12 @@ import java.util.Locale
 
 private enum class Range { WEEK, MONTH }
 
-private enum class Detail { DAILY_LOG, TIME_PER_BOOK }
-
 private val monthName = DateTimeFormatter.ofPattern("MMMM", Locale.US)
 private val monthLabel = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 
 /**
- * History: Week (the default) and Month, each with a summary, a chart to pick a day from, and the
- * Daily log / Time per book switcher. Week also has the consistency line, the only place streaks
+ * History: Week (the default) and Month, each with a summary, its days, and under them the books read in
+ * them. A week has a line for each day, a month a calendar; a tap on a day shows its sessions. Week also has the consistency line, the only place streaks
  * appear. Month opens the month's report. "Detailed stats" opens Stats, with years and all time, which
  * takes the place of History until [onStats] is told otherwise.
  */
@@ -102,9 +110,8 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     var range by rememberSaveable { mutableStateOf(Range.WEEK) }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
     var monthOffset by rememberSaveable { mutableIntStateOf(0) }
-    var detail by rememberSaveable { mutableStateOf(Detail.DAILY_LOG) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    // The day tapped in the month calendar: the log then shows that day alone.
+    // The day tapped in the month calendar: its sessions then take the place of the month's books.
     var pickedDay by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Any?>(null) }
 
@@ -149,6 +156,9 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     val month = remember(data, shownMonth) {
         LongHistory.month(shownMonth, todayKey, data.totals, data.goals, data.fallbackGoal)
     }
+    val shownDays = if (range == Range.WEEK) week.days else month.days
+    val parts = remember(data, shownDays) { shownDays.associate { it.dayKey to data.parts(it.dayKey) } }
+    val books = remember(parts) { DayLines.books(parts.values.toList()) }
 
     LazyColumn(modifier.fillMaxSize(), state = historyList, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -164,7 +174,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
                 Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (range) {
                         Range.WEEK -> Pager(
-                            label = if (weekOffset == 0) "This week" else "${formatShortDay(week.days.first().dayKey)} – ${formatShortDay(week.days.last().dayKey)}",
+                            label = if (weekOffset == 0) "Last 7 days" else "${formatShortDay(week.days.first().dayKey)} – ${formatShortDay(week.days.last().dayKey)}",
                             unit = "week",
                             canGoBack = true,
                             canGoForward = weekOffset > 0,
@@ -209,16 +219,18 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
             }
             Hairline()
         }
-        item {
-            if (range == Range.WEEK) {
-                WeekChart(week.days, todayKey, History.goalLine(week.days, data.currentGoal), expanded) { key ->
-                    detail = Detail.DAILY_LOG
-                    toggle(key)
-                }
-            } else {
+        val day = pickedDay?.takeIf { range == Range.MONTH }?.let { key -> month.days.firstOrNull { it.dayKey == key } }
+        if (range == Range.WEEK) {
+            item { Spacer(Modifier.height(8.dp)) }
+            val scale = DayLines.scale(week.days)
+            week.days.reversed().forEach { d ->
+                item(key = "day-${d.dayKey}") { DayLine(d, parts[d.dayKey].orEmpty(), scale, d.dayKey == todayKey, expanded == d.dayKey) { toggle(d.dayKey) } }
+                if (expanded == d.dayKey) entries(d.dayKey, data, edit)
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        } else {
+            item {
                 MonthCalendar(shownMonth, month.days, todayKey, weekStart, pickedDay) { key ->
-                    detail = Detail.DAILY_LOG
-                    expanded = null
                     pickedDay = if (pickedDay == key) null else key
                 }
                 if (month.totalSeconds > 0) {
@@ -229,44 +241,27 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
                 }
             }
         }
-        item {
-            Segmented(
-                listOf(Detail.DAILY_LOG to "Daily log", Detail.TIME_PER_BOOK to "Time per book"),
-                detail, { detail = it },
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            )
-        }
-        when {
-            detail == Detail.TIME_PER_BOOK -> {
-                if (data.bookTotals.isEmpty()) item { QuietLine("No books yet.") }
-                data.bookTotals.forEachIndexed { i, bt ->
-                    item(key = "book-${bt.book.id}") {
-                        if (i > 0) Hairline(Modifier.padding(horizontal = 20.dp))
-                        BookTimeRow(
-                            bt.book, bt.seconds, bt.activeDays,
-                            when (bt.book.status) {
-                                BookStatus.FINISHED -> "Finished"
-                                BookStatus.ARCHIVED -> "Archived"
-                                else -> null
-                            },
-                        )
-                    }
+        if (day != null) {
+            item(key = "picked-${day.dayKey}") {
+                Hairline()
+                FlowRow(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatDayHeader(day.dayKey), style = Type.heading, color = t.inkPrimary, modifier = Modifier.padding(end = 12.dp))
+                    Text(Durations.short(day.seconds), style = Type.heading, color = t.inkPrimary)
                 }
             }
-            range == Range.WEEK -> dayLog(week.days.reversed(), expanded, data, toggle, edit)
-            pickedDay != null -> {
-                dayLog(month.days.filter { it.dayKey == pickedDay }, pickedDay, data, { pickedDay = null }, edit)
-                item(key = "all-days") {
-                    TextAction("Show all days", { pickedDay = null }, Modifier.padding(horizontal = 20.dp).flushStart())
+            entries(day.dayKey, data, edit)
+            item(key = "whole-month") {
+                TextAction("Show the whole month", { pickedDay = null }, Modifier.padding(horizontal = 20.dp).flushStart())
+            }
+        } else if (books.isNotEmpty()) {
+            item(key = "books-line") { Hairline() }
+            books.forEachIndexed { i, b ->
+                item(key = "book-${b.book?.id}") {
+                    if (i > 0) Hairline(Modifier.padding(horizontal = 20.dp))
+                    PeriodBookRow(b)
                 }
             }
-            else -> {
-                // Only days with something logged: a month of empty rows helps no one.
-                val logged = month.days.filter { it.dayKey in data.totals }.reversed()
-                if (logged.isEmpty()) item { QuietLine("Nothing logged this month.") }
-                dayLog(logged, expanded, data, toggle, edit)
-            }
-        }
+        } else if (range == Range.MONTH) item { QuietLine("Nothing read this month.") }
     }
 
     EditEntrySheet(app, editing, data) { editing = null }
@@ -291,40 +286,26 @@ internal fun describeDay(day: DayStat): String =
         else -> ""
     }
 
-/** Day rows; the [expanded] one is followed by its editable sessions and adjustments. */
-private fun LazyListScope.dayLog(
-    days: List<DayStat>,
-    expanded: String?,
-    data: HistoryData,
-    onToggle: (String) -> Unit,
-    onEdit: (Any) -> Unit,
-) {
-    days.forEachIndexed { i, day ->
-        item(key = "day-${day.dayKey}") {
-            if (i > 0) Hairline(Modifier.padding(horizontal = 20.dp))
-            DayRow(day, highlighted = expanded == day.dayKey) { onToggle(day.dayKey) }
-        }
-        if (expanded == day.dayKey) {
-            val entries = data.entries(day.dayKey)
-            if (entries.isEmpty()) {
-                item(key = "day-${day.dayKey}-empty") {
-                    Text(
-                        "Nothing logged this day.", style = Type.caption, color = tokens.inkSecondary,
-                        modifier = Modifier.padding(start = 38.dp, top = 8.dp, bottom = 12.dp),
-                    )
-                }
-            }
-            entries.forEach { e ->
-                item(key = if (e is Session) "hs${e.id}" else "ha${(e as Adjustment).id}") {
-                    Box(Modifier.padding(start = 18.dp)) {
-                        when (e) {
-                            is Session -> SessionRow(e, data.booksById[e.bookId], data.now) { onEdit(e) }
-                            is Adjustment -> AdjustmentRow(e, data.booksById[e.bookId]) { onEdit(e) }
-                        }
-                    }
-                }
+/** The sessions and adjustments of one day, to edit. */
+private fun LazyListScope.entries(dayKey: String, data: HistoryData, onEdit: (Any) -> Unit) {
+    val entries = data.entries(dayKey)
+    if (entries.isEmpty()) item(key = "day-$dayKey-empty") { QuietLine("Nothing logged this day.") }
+    entries.forEach { e ->
+        item(key = if (e is Session) "hs${e.id}" else "ha${(e as Adjustment).id}") {
+            when (e) {
+                is Session -> SessionRow(e, data.booksById[e.bookId], data.now) { onEdit(e) }
+                is Adjustment -> AdjustmentRow(e, data.booksById[e.bookId]) { onEdit(e) }
             }
         }
+    }
+}
+
+/** What a book got in the week or month shown, with the colour it has in the lines. */
+@Composable
+private fun PeriodBookRow(part: TimePart) {
+    val book = part.book
+    BookRow(book, listOf(book?.author.orEmpty()), titleLines = 2, mark = true) {
+        Text(Durations.short(part.seconds), style = Type.bodyBold, color = tokens.inkPrimary)
     }
 }
 
@@ -362,9 +343,10 @@ internal fun BookTimeRow(book: Book?, seconds: Long, activeDays: Int, status: St
 /**
  * A cover, title and [details], with [trailing] on the right, or below them at large text sizes.
  * Without a [book] it says [name], or "Unassigned", in line with the titles of the rows around it.
+ * [mark] shows the colour that stands for the book.
  */
 @Composable
-internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
+internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, mark: Boolean = false, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
     val t = tokens
     val stacked = LocalDensity.current.fontScale >= 1.3f
     val detail = details.filter { it.isNotBlank() }.joinToString(" · ")
@@ -382,6 +364,7 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
                 showTitle = false,
             )
         }
+        if (mark) BookMark(book, Modifier.padding(start = 12.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             if (book == null) {
                 Text(name ?: "Unassigned", style = Type.body, color = if (name == null) t.inkSecondary else t.inkPrimary)
@@ -454,104 +437,65 @@ internal fun Metric(label: String, value: String, modifier: Modifier = Modifier)
 }
 
 /**
- * Seven bars, today last, with a dashed line at the goal. Colours follow the widget's mini
- * chart: a dot for 0m, accent at 35% over the track for partial days, 80% for met days, full
- * accent for today. A day without a goal is neither met nor partial, so it sits between the two.
- * [goalSeconds] is 0 when there is no goal to draw a line at.
+ * One day of the week: a line as long as its time, where the whole width is [scale] seconds, divided among
+ * its books in their colours. The goal is a dashed line across; the rows leave no gap, so it runs through
+ * all days that had the same one. At large text sizes the line goes under the day and its time.
  */
 @Composable
-private fun WeekChart(days: List<DayStat>, todayKey: String, goalSeconds: Long, selected: String?, onSelect: (String) -> Unit) {
+private fun DayLine(day: DayStat, parts: List<TimePart>, scale: Long, isToday: Boolean, open: Boolean, onClick: () -> Unit) {
     val t = tokens
-    // Without a goal line the longest day fills the chart, but never less than an hour does.
-    val scaleMax = maxOf(if (goalSeconds > 0) goalSeconds * 5 / 4 else 3600L, days.maxOf { it.seconds })
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Box(Modifier.fillMaxWidth().height(140.dp)) {
-            Canvas(Modifier.matchParentSize()) {
-                val goalY = size.height * (1f - goalSeconds.toFloat() / scaleMax)
-                if (goalSeconds > 0) drawLine(
-                    t.tickMark.copy(alpha = 0.6f), Offset(0f, goalY), Offset(size.width, goalY),
-                    strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
-                )
-                val col = size.width / 7
-                val barW = 18.dp.toPx()
-                days.forEachIndexed { i, d ->
-                    val cx = col * i + col / 2
-                    val isToday = d.dayKey == todayKey
-                    if (d.seconds <= 0) {
-                        drawCircle(t.ringTrack, 3.dp.toPx(), Offset(cx, size.height - 3.dp.toPx()))
-                    } else {
-                        val h = (size.height * d.seconds / scaleMax).coerceAtLeast(barW / 2)
-                        val color = when {
-                            isToday -> t.accent
-                            d.met -> t.accent.copy(alpha = 0.8f)
-                            !d.hasGoal -> lerp(t.ringTrack, t.accent, 0.6f)
-                            else -> lerp(t.ringTrack, t.accent, 0.35f)
-                        }
-                        drawRoundRect(
-                            color, Offset(cx - barW / 2, size.height - h), Size(barW, h),
-                            cornerRadius = CornerRadius(barW / 2, barW / 2),
-                        )
-                    }
-                    if (d.dayKey == selected) {
-                        drawRoundRect(
-                            t.inkSecondary.copy(alpha = 0.12f), Offset(cx - col / 2 + 2.dp.toPx(), 0f), Size(col - 4.dp.toPx(), size.height),
-                            cornerRadius = CornerRadius(8.dp.toPx()),
-                        )
+    val fontScale = LocalDensity.current.fontScale
+    val stacked = fontScale >= 1.3f
+    val colours = parts.map { bookColour(it.book) }
+    val description = describeDay(day) + parts.joinToString("") { ", ${it.book?.title ?: "without a book"} ${Durations.short(it.seconds)}" }
+    val label: @Composable (Modifier) -> Unit = {
+        Text(formatWeekday(day.dayKey), style = if (isToday) Type.captionBold else Type.caption, color = if (isToday) t.inkPrimary else t.inkSecondary, maxLines = 1, softWrap = false, modifier = it.clearAndSetSemantics {})
+    }
+    val time: @Composable (Modifier) -> Unit = {
+        Text(if (day.seconds > 0) Durations.short(day.seconds) else "–", style = Type.captionBold, color = if (day.seconds > 0) t.inkPrimary else t.inkSecondary, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = it.clearAndSetSemantics {})
+    }
+    val line: @Composable (Modifier) -> Unit = {
+        Canvas(it) {
+            val y = size.height / 2
+            if (day.seconds > 0) {
+                val thick = LINE.toPx()
+                val length = (size.width * day.seconds / scale).coerceIn(thick, size.width)
+                val whole = Path().apply { addRoundRect(RoundRect(Rect(0f, y - thick / 2, length, y + thick / 2), CornerRadius(thick / 2))) }
+                clipPath(whole) {
+                    val all = parts.sumOf { p -> p.seconds }.coerceAtLeast(1)
+                    var before = 0L
+                    parts.forEachIndexed { i, p ->
+                        val left = length * before / all
+                        before += p.seconds
+                        // To the end each time, and the next one over it: no hairline shows between two.
+                        drawRect(colours[i], Offset(left, y - thick / 2), Size(length - left, thick))
                     }
                 }
             }
-            Row(Modifier.matchParentSize()) {
-                days.forEach { d ->
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .clickable(role = Role.Button) { onSelect(d.dayKey) }
-                            .semantics { contentDescription = describeDay(d) },
-                    )
-                }
+            if (day.hasGoal) {
+                val x = size.width * day.goalSeconds / scale
+                val dash = 4.dp.toPx()
+                drawLine(t.tickMark, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash), dash / 2))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            days.forEach { d ->
-                val isToday = d.dayKey == todayKey
-                Text(
-                    weekdayLetter(d.dayKey),
-                    style = if (isToday) Type.captionBold else Type.caption,
-                    color = if (isToday) t.inkPrimary else t.inkSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    }
+    val row = Modifier
+        .fillMaxWidth()
+        .background(if (open) t.surfaceElevated else Color.Transparent)
+        .clickable(role = Role.Button, onClickLabel = if (open) "Hide sessions" else "Show sessions", onClick = onClick)
+        .semantics { contentDescription = description }
+        .padding(horizontal = 20.dp)
+    if (stacked) Column(row.padding(vertical = 8.dp)) {
+        Row {
+            label(Modifier.weight(1f))
+            time(Modifier)
         }
+        line(Modifier.fillMaxWidth().height(24.dp))
+    } else Row(row.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        label(Modifier.width((58 * fontScale).dp))
+        line(Modifier.weight(1f).fillMaxHeight())
+        time(Modifier.width((68 * fontScale).dp))
     }
 }
 
-@Composable
-private fun DayRow(day: DayStat, highlighted: Boolean, onClick: () -> Unit) {
-    val t = tokens
-    val over = if (day.hasGoal) day.seconds - day.goalSeconds else 0
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(if (highlighted) t.surfaceElevated else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        // At large text sizes the time goes under a date it doesn't fit beside.
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatDayHeader(day.dayKey), style = Type.body, color = t.inkPrimary, modifier = Modifier.padding(end = 12.dp))
-            Row {
-                Text(Durations.short(day.seconds), style = Type.bodyBold, color = t.inkPrimary)
-                if (over > 0) Text(" +${Durations.short(over)}", style = Type.bodyBold, color = t.accent)
-            }
-        }
-        // Progress against the goal, so a day without one has no bar.
-        if (day.hasGoal) Box(
-            Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.ringTrack),
-        ) {
-            val f = (day.seconds.toFloat() / day.goalSeconds).coerceIn(0f, 1f)
-            if (f > 0f) {
-                Box(Modifier.fillMaxWidth(f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (day.met) t.accent else lerp(t.ringTrack, t.accent, 0.6f)))
-            }
-        }
-    }
-}
+private val LINE = 10.dp

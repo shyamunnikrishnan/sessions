@@ -107,15 +107,6 @@ object History {
         return Consistency(recent.count { it.met }, recent.count { it.hasGoal }, window, streak)
     }
 
-    /**
-     * Where the week chart draws its goal line: the current goal, or with goals switched off, the
-     * goal the shown days had. 0 = no line.
-     */
-    fun goalLine(days: List<DayStat>, currentGoal: Long): Long {
-        val lastGoal = days.lastOrNull { it.hasGoal }?.goalSeconds ?: return 0
-        return if (currentGoal > 0) currentGoal else lastGoal
-    }
-
     /** Time per book, all its reads together, most read first. Books with no time still appear, at the end. */
     fun bookTotals(books: List<Book>, sessions: List<Session>, adjustments: List<Adjustment>, nowEpochMs: Long): List<BookTotal> {
         val seconds = HashMap<Long, Long>()

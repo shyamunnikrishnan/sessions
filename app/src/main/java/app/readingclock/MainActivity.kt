@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import app.readingclock.data.Book
 import app.readingclock.data.ThemeMode
+import app.readingclock.domain.BookMove
 import app.readingclock.ui.LocalHours24
 import app.readingclock.ui.SpeedMessageOnce
 import app.readingclock.ui.books.BookScreen
@@ -63,6 +64,7 @@ import app.readingclock.ui.history.rememberHistoryData
 import app.readingclock.ui.openGoodreads
 import app.readingclock.ui.settings.SettingsPlace
 import app.readingclock.ui.settings.SettingsScreen
+import app.readingclock.ui.sheets.clockChange
 import app.readingclock.ui.theme.ReadingClockTheme
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.isDarkTheme
@@ -213,6 +215,16 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
             if (result == SnackbarResult.ActionPerformed) finishing = BookSheet.Finish(ended.id)
         }
     }
+    val offerSplit: (BookMove?, Book) -> Unit = { move, to ->
+        val split = "Split here"
+        // Also when the book was put right again: the message about the slip is no longer true.
+        if (move != null) clearLinkMessage()
+        else snackbar.currentSnackbarData?.let { if (it.visuals.actionLabel == split) it.dismiss() }
+        if (move != null) scope.launch {
+            val result = snackbar.showSnackbar("Session moved to ${to.title}", split, duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) app.clockChange { splitAt(move) }
+        }
+    }
     finishing?.let { open ->
         rememberHistoryData(app)?.let { data ->
             BookSheets(
@@ -291,7 +303,7 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
         } ?: underBook.SaveableStateProvider(tab) {
             when (tab) {
                 Tab.TODAY -> TodayScreen(
-                    app, rolodexPending, onRolodexHandled, showMessage, showLinkMessage, openLink, offerFinish,
+                    app, rolodexPending, onRolodexHandled, showMessage, showLinkMessage, openLink, offerFinish, offerSplit,
                     openBackupSettings = { settingsAt = SettingsPlace.DATA; openTab(Tab.SETTINGS) },
                     onBook = { book = it }, modifier,
                 )

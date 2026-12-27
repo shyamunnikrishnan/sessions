@@ -58,6 +58,7 @@ import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
+import app.readingclock.domain.BookMove
 import app.readingclock.domain.BookTime
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.Durations
@@ -67,10 +68,10 @@ import app.readingclock.domain.Pages
 import app.readingclock.domain.TimerSnapshot
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.ui.BookCover
+import app.readingclock.ui.BookMark
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Pill
 import app.readingclock.ui.SectionHeader
-import app.readingclock.ui.SpineBar
 import app.readingclock.ui.books.AddFirstBook
 import app.readingclock.ui.books.BookSheet
 import app.readingclock.ui.books.BookSheets
@@ -119,6 +120,8 @@ fun TodayScreen(
     showLinkMessage: (message: String, action: String, url: String) -> Unit,
     openLink: (String) -> Unit,
     offerFinish: (Book) -> Unit,
+    /** Says that the running session went to another book, and offers to split it there. Null when there is nothing to split. */
+    offerSplit: (BookMove?, Book) -> Unit,
     openBackupSettings: () -> Unit,
     onBook: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -185,7 +188,7 @@ fun TodayScreen(
 
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
-            TopRow(s)
+            TopRow(s, noBook = booksNow.isNotEmpty() && s.activeBookId == null)
             BackupHint(app, openBackupSettings)
         }
         item(key = "dial") {
@@ -216,7 +219,13 @@ fun TodayScreen(
                     seconds = totals[book.id] ?: 0,
                     progress = pages[book.id]?.shownAfter(readSeconds, minSeconds)?.text,
                     hintBelow = hint,
-                    onClick = { app.clockChange { setActiveBook(book.id) } },
+                    onClick = {
+                        app.appScope.launch {
+                            val move = app.timerRepository.setActiveBook(book.id)
+                            app.timerEffects.refresh()
+                            offerSplit(move, book)
+                        }
+                    },
                     onProgress = { onBook(book.id) },
                     onActions = { sheet = TodaySheet.OfBook(BookSheet.Actions(book)) },
                 )
@@ -281,15 +290,19 @@ fun TodayScreen(
 }
 
 @Composable
-private fun TopRow(s: TimerSnapshot) {
+private fun TopRow(s: TimerSnapshot, noBook: Boolean) {
     val t = tokens
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(formatDayHeader(s.dayKey), style = Type.title, color = t.inkPrimary, modifier = Modifier.weight(1f))
-        Text(
-            if (s.isRunning) "Reading" else "Paused",
-            style = Type.bodyMedium,
-            color = if (s.isRunning) t.accent else t.inkSecondary,
-        )
+    val status: @Composable () -> Unit = {
+        Text(s.status(noBook), style = Type.bodyMedium, color = if (s.isRunning) t.accent else t.inkSecondary)
+    }
+    // The longer texts leave no room for the date at large text sizes, and go under it.
+    val below = noBook && LocalDensity.current.fontScale >= 1.3f
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(formatDayHeader(s.dayKey), style = Type.title, color = t.inkPrimary)
+            if (below) status()
+        }
+        if (!below) status()
     }
 }
 
@@ -466,7 +479,7 @@ private fun PagesHint(onAdd: () -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 private fun LogRow(
-    spine: String?,
+    book: Book?,
     title: @Composable () -> Unit,
     subtitle: String,
     trailing: String?,
@@ -484,7 +497,7 @@ private fun LogRow(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SpineBar(spine)
+        BookMark(book)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             title()
             Text(subtitle, style = Type.caption, color = t.inkSecondary, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
@@ -505,7 +518,7 @@ fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, pa
     // At large text sizes the pages would be cut off at the end of the times.
     val large = LocalDensity.current.fontScale >= 1.3f
     LogRow(
-        spine = book?.spineColor,
+        book = book,
         title = {
             if (day != null) {
                 Text(day, style = Type.body, color = t.inkPrimary)
@@ -527,7 +540,7 @@ fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, pa
 @Composable
 fun AdjustmentRow(adjustment: Adjustment, book: Book?, day: String? = null, onClick: () -> Unit) {
     LogRow(
-        spine = book?.spineColor,
+        book = book,
         title = { Text("${Durations.signed(adjustment.deltaSeconds)} · Adjustment", style = Type.body, color = tokens.inkPrimary) },
         subtitle = if (day != null) day else formatTime(adjustment.createdEpochMs, hours24) + (book?.let { " · ${it.title}" } ?: ""),
         trailing = null,

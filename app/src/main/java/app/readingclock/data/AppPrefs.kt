@@ -1,6 +1,7 @@
 package app.readingclock.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -21,7 +22,28 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
 
-private val Context.dataStore by preferencesDataStore(name = "app_prefs")
+private val Context.dataStore by preferencesDataStore(name = "app_prefs", produceMigrations = { listOf(GoalSwitchAtStart(it)) })
+
+/**
+ * Up to 1.5.1 a goal switch that was never touched meant on. New phones begin without a goal, so it is
+ * written down once, before anything is read: on for whoever had the app before, off for everyone else.
+ */
+private class GoalSwitchAtStart(private val context: Context) : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) = GOAL_ENABLED !in currentData
+    override suspend fun cleanUp() = Unit
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        return currentData.withGoalSwitch(updated = installed != null && installed.lastUpdateTime != installed.firstInstallTime)
+    }
+}
+
+private val GOAL_ENABLED = booleanPreferencesKey("goal_enabled")
+
+/** Settings that are already there also show an earlier version: Android's own backup brings them to a new phone. */
+internal fun Preferences.withGoalSwitch(updated: Boolean): Preferences =
+    if (GOAL_ENABLED in this) this
+    else toMutablePreferences().apply { this[GOAL_ENABLED] = updated || this@withGoalSwitch.asMap().isNotEmpty() }
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
@@ -131,7 +153,7 @@ class AppPrefs(private val context: Context) {
         val theme = stringPreferencesKey("theme")
         val activeBook = longPreferencesKey("active_book_id")
         val ongoingNotification = booleanPreferencesKey("ongoing_notification")
-        val goalEnabled = booleanPreferencesKey("goal_enabled")
+        val goalEnabled = GOAL_ENABLED
         val countUp = booleanPreferencesKey("count_up")
         val pagePrompt = booleanPreferencesKey("page_prompt")
         val timeLeftAfter = intPreferencesKey("time_left_after_minutes")
