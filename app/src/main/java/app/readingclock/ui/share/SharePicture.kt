@@ -2,9 +2,12 @@ package app.readingclock.ui.share
 
 import app.readingclock.data.Book
 import app.readingclock.domain.Durations
+import app.readingclock.domain.MonthTime
 import app.readingclock.domain.ReadSummary
 import app.readingclock.domain.Report
 import app.readingclock.domain.Stats
+import app.readingclock.domain.TimeLines
+import app.readingclock.domain.TimePart
 import app.readingclock.domain.TotalPages
 import app.readingclock.ui.formatLongDay
 import app.readingclock.ui.formatShortDay
@@ -67,18 +70,35 @@ sealed interface SharePicture {
         val time: List<String>,
         override val facts: List<PictureFact>,
         override val fileName: String,
+        /** A month's line: the time of its books. Empty when it has none. */
+        val line: List<TimePart> = emptyList(),
+        /** A year's months up to today. With covers they are bars, if there are any to show. */
+        val months: List<MonthTime> = emptyList(),
+        /** A year drawn as a line for each month, without its covers. */
+        val asLines: Boolean = false,
+        /** A book worth a mention that would be taken for the one whose cover stands over its name. It is only in [description]. */
+        val inWords: Pair<String, Book>? = null,
     ) : SharePicture {
+        /** Whether the year has bars over its covers. */
+        val bars: Boolean get() = !asLines && named == null && facts.any { it.main } && TimeLines.hasBars(covers.size, months)
+
         override val description: String
             get() = sentences(
                 listOfNotNull(headline, caption).joinToString(" "),
                 time.takeIf { it.isNotEmpty() }?.let { it.joinToString(" ") + " spent reading" },
                 *facts.map(::inWords).toTypedArray(),
                 // With nothing finished the only cover is the one that is named.
-                if (facts.none { "finished" in it.label } || covers.size > MAX_TITLES) null else "Finished: " + covers.joinToString { it.title },
-                named?.let { (label, book) -> "$label: ${book.title}" },
+                if (covers.isEmpty() || facts.none { "finished" in it.label } || covers.size > MAX_TITLES) null else "Finished: " + covers.joinToString { it.title },
+                // One that is named as finished is in the line before.
+                named?.takeIf { it.first != FINISHED }?.let { (label, book) -> "$label: ${book.title}" },
+                inWords?.let { (label, book) -> "$label: ${book.title}" },
             )
 
-        override fun withoutTime() = if (covers.isEmpty() || facts.none { it.main }) null else copy(facts = facts.filterNot { it.main })
+        override fun withoutTime() = if (covers.isEmpty() || facts.none { it.main }) null else copy(facts = facts.filterNot { it.main }, line = emptyList())
+
+        /** The same as lines, naming and showing no book, or null when there are too few months for it. The time is all it shows, so it stays. */
+        fun withoutCovers(): OfPeriod? =
+            if (covers.isEmpty() || !TimeLines.canStandAlone(months)) null else copy(covers = emptyList(), named = null, asLines = true)
     }
 
     companion object {
@@ -108,8 +128,11 @@ sealed interface SharePicture {
         }
 
         fun of(report: Report): OfPeriod {
-            val named = report.mostRead?.let { "Most read" to it }
+            val read = report.mostRead?.let { "Most read" to it }
                 ?: report.onlyBook?.takeIf { only -> report.finishes.none { it.book.id == only.id } }?.let { "Book read" to it }
+            // A name under a single cover reads as that book's title, so it has to be.
+            val only = report.finishes.singleOrNull()?.book?.takeIf { read != null && it.id != read.second.id }
+            val named = if (only != null) FINISHED to only else read
             return period(
                 headline = report.month.month.getDisplayName(TextStyle.FULL, Locale.US),
                 caption = if (report.soFar) "${report.month.year}, so far" else "${report.month.year}",
@@ -120,7 +143,7 @@ sealed interface SharePicture {
                 daysRead = report.daysRead,
                 pages = 0,
                 fileName = "reading-${report.month}",
-            )
+            ).let { it.copy(line = if (it.covers.isEmpty()) emptyList() else TimeLines.partsOfMonth(report.finishes.map { f -> f.book }, report.mostRead, report.books, report.seconds), inWords = if (only != null) read else null) }
         }
 
         fun of(stats: Stats): OfPeriod {
@@ -138,7 +161,7 @@ sealed interface SharePicture {
                 daysRead = stats.daysRead,
                 pages = stats.pages,
                 fileName = "reading-" + (stats.year ?: "all-time"),
-            )
+            ).copy(months = stats.monthTimes)
         }
 
         private fun period(
@@ -150,7 +173,7 @@ sealed interface SharePicture {
                 if (finished.isEmpty()) null else PictureFact(plural(finished.size, "Book finished", "Books finished"), number(finished.size)),
                 if (seconds > 0) PictureFact("Time read", hours(seconds), main = true) else null,
                 if (daysRead > 0) PictureFact(plural(daysRead, "Day read", "Days read"), number(daysRead)) else null,
-                if (pages > 0) PictureFact(plural(pages, "Page", "Pages"), number(pages)) else null,
+                if (pages > 0) PictureFact(plural(pages, "Page read", "Pages read"), number(pages)) else null,
             )
             return OfPeriod(
                 headline, caption, captionBeside, covers, named,
@@ -159,6 +182,8 @@ sealed interface SharePicture {
                 fileName = fileName,
             )
         }
+
+        private const val FINISHED = "Finished"
 
         /** How many titles the description lists. */
         private const val MAX_TITLES = 12

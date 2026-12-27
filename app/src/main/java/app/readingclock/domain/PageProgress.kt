@@ -6,7 +6,7 @@ import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 
 /**
- * How far into a book the reader is. [totalPages] is the last page of the read ([EndPage]), and null when it is unknown, or when the page
+ * How far into a book the reader is: the furthest page reached. [totalPages] is the last page of the read ([EndPage]), and null when it is unknown, or when the page
  * noted is past it, so the two never contradict each other. [secondsLeft] is null without enough
  * noted reading to judge the pace.
  */
@@ -44,7 +44,9 @@ data class PaceCourse(val every: Int, val from: Int, val to: Int, val perHour: L
  *
  * A page is known where a session was stopped with a note, and at the book's start page, which is
  * the page before its first session: the first page, unless the user says otherwise. Pace is the pages gained between known pages, over the time
- * of the sessions between them; sessions stopped without a note count towards the next noted page.
+ * of the sessions between them; sessions stopped without a note count towards the next noted page
+ * ([PageTrail]). A figure about the reader counts everything read, also what was read twice; a figure
+ * about a book counts each page once.
  *
  * Everything here is about one read of a book, the latest unless a read id is given.
  */
@@ -101,46 +103,13 @@ object Pages {
     }
 
     private fun pace(book: Book, sessions: List<Session>, readId: Long?): Pace {
-        var known = book.startPage
-        // A book without a start page was begun at the beginning.
-        var from = known ?: StartPage.FIRST
-        var pendingMs = 0L
-        val stretches = ArrayList<Stretch>()
+        val trail = PageTrail.of(book, sessions, readId)
         val toRead = PagesToRead.of(book)
-        sessions
-            .filter { it.isOf(book.id, readId) && it.endEpochMs != null }
-            .sortedBy { it.startEpochMs }
-            .forEach { s ->
-                pendingMs += (s.endEpochMs!! - s.startEpochMs).coerceAtLeast(0)
-                val page = s.endPage ?: return@forEach
-                if (isBeforeStart(book, known, page)) {
-                    pendingMs = 0
-                    return@forEach
-                }
-                // Going back (a re-read, or a corrected slip) says nothing about pace: start again from there.
-                if (page >= from) stretches += Stretch(toRead.place(from), toRead.place(page), (pendingMs * toRead.timeShare(from, page)).toLong())
-                known = page
-                from = page
-                pendingMs = 0
-            }
-        return Pace(known, stretches, pendingMs)
+        return Pace(trail.furthest, trail.noted.map { stretch(toRead, it) }, trail.sinceFurthest.sumOf { it.lengthMs() })
     }
 
-    /**
-     * An introduction that was skipped and is read later on: a page before the start page, noted by
-     * someone who was already past it. It is outside the pages read, and changes nothing about them.
-     */
-    private fun isBeforeStart(book: Book, known: Int?, page: Int): Boolean {
-        val start = StartPage.known(book) ?: return false
-        return page < start && known != null && known > start
-    }
-
-    /** The finished sessions of the latest read with a page noted, oldest first, without those before the start page. */
-    fun noted(book: Book, sessions: List<Session>): List<Session> {
-        var known = book.startPage
-        return sessions.filter { it.isOf(book.id, null) && it.endEpochMs != null && it.endPage != null }.sortedBy { it.startEpochMs }
-            .filter { s -> (!isBeforeStart(book, known, s.endPage!!)).also { if (it) known = s.endPage } }
-    }
+    private fun stretch(toRead: PagesToRead, n: NotedPages) =
+        Stretch(toRead.place(n.from), toRead.place(n.to), (n.ms * toRead.timeShare(n.from, n.to)).toLong())
 
     private fun enough(pages: Long, ms: Long) = pages >= MIN_PAGES && ms >= MIN_SECONDS * 1000
 
@@ -175,7 +144,9 @@ object Pages {
         if (enough(p.pages, p.ms)) return p.pages to p.ms
         val total = EndPage.of(book, p.known)
         if (book.status != BookStatus.FINISHED || total == null) return null
-        val pages = PagesToRead.of(book).between(StartPage.known(book) ?: StartPage.FIRST, total).toLong()
+        // Where the first session begins, if that was said: what comes before it wasn't timed.
+        val first = PageTrail.finished(book, sessions, readId).firstOrNull()?.fromPage
+        val pages = PagesToRead.of(book).between(first ?: StartPage.known(book) ?: StartPage.FIRST, total).toLong()
         val ms = p.ms + p.pendingMs
         return if (enough(pages, ms) && hourly(pages, ms) <= MAX_GUESSED_PER_HOUR) pages to ms else null
     }
@@ -199,7 +170,7 @@ object Pages {
     /**
      * How the pace went through the latest read, in equal numbers of pages. The time between two noted
      * pages is shared out evenly over the pages between them, so a stretch can count towards several
-     * bars. Going back is left out, as in the pace; pages read twice count both times. Stretches above
+     * bars. Pages read twice count both times. Stretches above
      * [MAX_GUESSED_PER_HOUR] were clearly read without the clock and count towards no bar, but their
      * pages keep their place.
      *
@@ -244,30 +215,70 @@ object Pages {
         return PaceCourse(every, begin, end, bars.subList(first, last + 1), toRead.pageAt(begin), toRead.pageAt(end))
     }
 
-    /** Reading of the latest read that no noted page covers yet, in finished sessions. */
+    /** Reading of the latest read since the furthest page noted, in finished sessions. */
     fun unnotedSeconds(book: Book, sessions: List<Session>): Long = pace(book, sessions, readId = null).pendingMs / 1000
 
     /**
      * The share of a finished read's pages, 0 to 1, in stretches no faster than [MAX_GUESSED_PER_HOUR]:
-     * faster ones were clearly read without the clock. Null without total pages. [seconds] is all the
-     * time of the read; what isn't in [sessions] was added by hand and is taken off the pages missing.
+     * faster ones were clearly read without the clock. Null without total pages. A page read twice is one
+     * page here, and timed when one of the two times is. [seconds] is all the time of the read; what no
+     * stretch accounts for, such as time added by hand, is taken off the pages missing.
      */
     fun timedShare(book: Book, sessions: List<Session>, readId: Long?, seconds: Long): Double? {
         val p = pace(book, sessions, readId)
         val total = EndPage.of(book, p.known) ?: return null
-        val rest = PagesToRead.of(book).run { Stretch(0, between(p.known ?: StartPage.FIRST, total), p.pendingMs) }
+        val toRead = PagesToRead.of(book)
+        val last = toRead.place(total)
+        val rest = Stretch(toRead.place(p.known ?: StartPage.FIRST).coerceAtMost(last), last, p.pendingMs)
         val all = p.stretches + rest
-        val pages = all.sumOf { it.pages }
+        val first = toRead.place(book.startPage ?: StartPage.FIRST)
+        val pages = last - first
         if (pages <= 0) return null
         fun fits(count: Int, ms: Long) = count * 3_600_000.0 <= MAX_GUESSED_PER_HOUR * ms.toDouble()
-        val missing = all.filter { !fits(it.pages, it.ms) }.sumOf { it.pages }
+        val timed = PlaceSet()
+        all.filter { fits(it.pages, it.ms) }.forEach { timed.add(maxOf(it.from, first), minOf(it.to, last)) }
+        val missing = pages - timed.size
         val byHand = (seconds * 1000 - all.sumOf { it.ms }).coerceAtLeast(0)
         return if (missing == 0 || fits(missing, byHand)) 1.0 else 1 - missing.toDouble() / pages
     }
 
     /**
-     * The pages read on each reading day, over all books and all their reads. Fractions are kept, so
-     * that months and years add up; round only what is shown.
+     * How much more than the pages of the read was read, as a share of them: what the user went back for
+     * (only a From of its own says that), and pages outside the read. 0 when each page was read once.
+     */
+    fun readTwiceShare(book: Book, sessions: List<Session>, readId: Long?): Double {
+        val trail = PageTrail.of(book, sessions, readId)
+        val toRead = PagesToRead.of(book)
+        val first = toRead.place(book.startPage ?: StartPage.FIRST)
+        val last = toRead.place(EndPage.of(book, trail.furthest) ?: trail.furthest ?: return 0.0)
+        if (last <= first) return 0.0
+        val seen = PlaceSet()
+        val more = trail.noted.sumOf { n ->
+            val s = stretch(toRead, n)
+            val new = seen.add(maxOf(s.from, first), minOf(s.to, last))
+            if (n.explicit) s.pages - new else 0
+        }
+        return more.toDouble() / (last - first)
+    }
+
+    /** Which places have been read, each counted once. */
+    private class PlaceSet {
+        private var parts = emptyList<IntRange>()
+        val size: Int get() = parts.sumOf { it.last - it.first }
+
+        /** Adds the pages from place [from] to place [to], and says how many of them are new. */
+        fun add(from: Int, to: Int): Int {
+            if (to <= from) return 0
+            val before = size
+            val (near, apart) = parts.partition { it.first <= to && it.last >= from }
+            parts = apart.plusElement(minOf(from, near.minOfOrNull { it.first } ?: from)..maxOf(to, near.maxOfOrNull { it.last } ?: to))
+            return size - before
+        }
+    }
+
+    /**
+     * The pages read on each reading day, over all books and all their reads, pages read twice both
+     * times. Fractions are kept, so that months and years add up; round only what is shown.
      *
      * The pages between two noted pages are shared out over the sessions between them, by time. Two
      * things are guesses, and are left out above [MAX_GUESSED_PER_HOUR], when much of the book clearly
@@ -279,30 +290,19 @@ object Pages {
         val days = HashMap<String, Double>()
         val byRead = sessions.filter { it.bookId != null && it.endEpochMs != null }.groupBy { it.bookId to it.readId }
         books.flatMap { Reads.of(it, past) }.forEach { read ->
-            val own = byRead[read.book.id to read.readId]?.sortedBy { it.startEpochMs } ?: return@forEach
-            val waiting = ArrayList<Session>()
-            fun ms(s: Session) = (s.endEpochMs!! - s.startEpochMs).coerceAtLeast(0)
-            fun share(pages: Int, guess: Boolean) {
-                val total = waiting.sumOf(::ms)
-                if (pages > 0 && !(guess && pages * 3_600_000.0 > MAX_GUESSED_PER_HOUR * total.toDouble())) {
-                    if (total == 0L) days.merge(waiting.last().dayKey, pages.toDouble(), Double::plus)
-                    else waiting.forEach { days.merge(it.dayKey, pages.toDouble() * ms(it) / total, Double::plus) }
-                }
-                waiting.clear()
+            val own = byRead[read.book.id to read.readId] ?: return@forEach
+            fun share(pages: Int, over: List<Session>, guess: Boolean) {
+                val total = over.sumOf { it.lengthMs() }
+                if (pages <= 0 || (guess && pages * 3_600_000.0 > MAX_GUESSED_PER_HOUR * total.toDouble())) return
+                if (total == 0L) days.merge(over.last().dayKey, pages.toDouble(), Double::plus)
+                else over.forEach { days.merge(it.dayKey, pages.toDouble() * it.lengthMs() / total, Double::plus) }
             }
             val toRead = PagesToRead.of(read.book)
-            var known = read.book.startPage
-            own.forEach { s ->
-                waiting += s
-                val page = s.endPage ?: return@forEach
-                if (isBeforeStart(read.book, known, page)) return@forEach waiting.clear()
-                // Going back is not reading, as in the pace.
-                share(toRead.between(known ?: StartPage.FIRST, page), guess = known == null)
-                known = page
-            }
-            val total = EndPage.of(read.book, known)
-            if (read.book.status == BookStatus.FINISHED && total != null && waiting.isNotEmpty()) {
-                share(toRead.between(known ?: StartPage.FIRST, total), guess = true)
+            val trail = PageTrail.of(read.book, own, read.readId)
+            trail.noted.forEach { share(toRead.between(it.from, it.to), it.sessions, guess = it.assumed) }
+            val total = EndPage.of(read.book, trail.furthest)
+            if (read.book.status == BookStatus.FINISHED && total != null && trail.sinceFurthest.isNotEmpty()) {
+                share(toRead.between(trail.furthest ?: StartPage.FIRST, total), trail.sinceFurthest, guess = true)
             }
         }
         return days

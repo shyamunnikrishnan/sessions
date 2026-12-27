@@ -38,6 +38,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -49,6 +51,9 @@ import app.readingclock.data.Book
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.domain.Durations
+import app.readingclock.domain.Overlaps
+import app.readingclock.domain.PageTrail
+import app.readingclock.domain.RangeProblem
 import app.readingclock.domain.Reads
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.timer.TimerRepository
@@ -57,6 +62,7 @@ import app.readingclock.ui.TextAction
 import app.readingclock.ui.bleed
 import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatTime
+import app.readingclock.ui.formatTimeRange
 import app.readingclock.ui.hours24
 import app.readingclock.ui.spineFill
 import app.readingclock.ui.theme.Type
@@ -210,13 +216,40 @@ fun choosableBooks(reading: List<Book>, all: List<Book>, current: Long?): List<B
     return if (extra != null) reading + extra else reading
 }
 
-/** Edit sheet for a session: trim start/end, reassign the book, note the page, or delete. */
+/** Why the times picked can't be saved: the session they would [overlap]. [books] are all books. */
+@Composable
+private fun OverlapNote(overlap: Session, books: List<Book>) {
+    val title = books.firstOrNull { it.id == overlap.bookId }?.title ?: "a session"
+    RangeNote("Overlaps $title, ${formatTimeRange(overlap.startEpochMs, overlap.endEpochMs, hours24)}")
+}
+
+/** From and To of one session. [usual] is where the reader left off before it. Returns what is wrong with them. */
+@Composable
+private fun SessionPageFields(typedFrom: String?, usual: Int, onFrom: (String) -> Unit, to: String, onTo: (String) -> Unit, toFocus: FocusRequester? = null): Boolean {
+    PagePair(
+        { FromField(typedFrom, usual, onFrom, it) },
+        { PageField("To page", to, onTo, if (toFocus != null) it.focusRequester(toFocus) else it) },
+    )
+    val from = fromPageOf(typedFrom, usual)
+    val page = to.toIntOrNull()
+    val backwards = from != null && page != null && page < from
+    if (backwards) RangeNote(RangeProblem.BACKWARDS.text(null))
+    return backwards
+}
+
+/**
+ * Edit sheet for a session: trim start/end, reassign the book, note the pages, or delete. [allBooks] and
+ * [sessions] are all there are; [books] are those to choose from. [toPages]: opened to fill in the pages.
+ */
 @Composable
 fun EditSessionSheet(
     app: ReadingClockApp,
     session: Session,
     books: List<Book>,
+    allBooks: List<Book>,
     past: List<PastRead>,
+    sessions: List<Session>,
+    toPages: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -226,7 +259,13 @@ fun EditSessionSheet(
     var readId by remember { mutableStateOf(session.readId) }
     val storedPage = session.endPage?.toString() ?: ""
     var page by remember { mutableStateOf(storedPage) }
+    val storedFrom = session.fromPage?.toString()
+    /** Null as long as it is where the reader left off. */
+    var from by remember { mutableStateOf(storedFrom) }
     val running = session.endEpochMs == null
+    val moved = start != session.startEpochMs || (!running && end != session.endEpochMs)
+    val (startAt, endAt) = if (moved) Overlaps.settled(sessions, start, if (running) null else end, except = session.id) else session.startEpochMs to session.endEpochMs
+    val overlap = if (moved) Overlaps.find(sessions, startAt, endAt, System.currentTimeMillis(), before = session) else null
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle(if (running) "Edit running session" else "Edit session")
         StepperRow("Start", formatTime(start, hours24), { d ->
@@ -244,29 +283,41 @@ fun EditSessionSheet(
         } else {
             Text("Still running · pause to set an end time", style = Type.caption, color = tokens.inkSecondary)
         }
+        if (overlap != null) OverlapNote(overlap, allBooks)
         BookChooser(books, bookId) {
-            // The stored page is a page of the session's own book, not of another one.
+            // The stored pages are pages of the session's own book, not of another one.
             if (it != session.bookId && page == storedPage) page = ""
             if (it == session.bookId && page.isEmpty()) page = storedPage
+            if (it != bookId) from = if (it == session.bookId) storedFrom else null
             if (it != bookId) readId = if (it == session.bookId) session.readId else null
             bookId = it
         }
         // What is being read now is always the latest read.
         if (!running) ReadOfBook(books.firstOrNull { it.id == bookId }, past, readId) { readId = it }
-        if (!running && bookId != null) PageField("Page reached", page, { page = it })
+        val book = allBooks.firstOrNull { it.id == bookId }
+        val usual = remember(book, readId, start, sessions) { bookAsRead(book, past, readId)?.let { PageTrail.fromAt(it, sessions, readId, start, except = session.id) } ?: 1 }
+        val toFocus = remember { FocusRequester() }
+        val backwards = !running && book != null && SessionPageFields(from, usual, { from = it }, page, { page = it }, toFocus)
+        if (toPages && !running && book != null) LaunchedEffect(Unit) { toFocus.requestFocus() }
         SheetButtons(
             onDelete = {
                 app.clockChange { deleteSession(session.id) }
                 onDismiss()
             },
-            saveLabel = "Save",
+            saveLabel = "Save", saveEnabled = overlap == null && !backwards,
         ) {
             val endPage = if (bookId == null) null else page.toIntOrNull()
-            app.clockChange { editSession(session.id, start, if (running) null else end, bookId, readId, endPage) }
+            // One that was stored stays until it is changed, also when it is where the reader left off by now.
+            val fromPage = if (bookId == null) null else if (from == storedFrom) session.fromPage else fromPageOf(from, usual)
+            app.clockChange { editSession(session.id, startAt, endAt, bookId, readId, fromPage, endPage) }
             onDismiss()
         }
     }
 }
+
+/** [book] as it stood in the read [readId], for its start page. */
+private fun bookAsRead(book: Book?, past: List<PastRead>, readId: Long?): Book? =
+    book?.let { b -> Reads.of(b, past).firstOrNull { it.readId == readId }?.book ?: b }
 
 /** Edit sheet for a manual adjustment: change the amount, reassign the book, or delete. */
 @Composable
@@ -308,25 +359,32 @@ fun EditAdjustmentSheet(
     }
 }
 
-/** "+ Log session": a finished session typed in by hand, inside the current reading day. */
+/** "+ Log session": a finished session typed in by hand, inside the current reading day. It opens at the last half hour without one. */
 @Composable
 fun LogSessionSheet(
     app: ReadingClockApp,
     dayStartEpochMs: Long,
     books: List<Book>,
+    allBooks: List<Book>,
     past: List<PastRead>,
+    sessions: List<Session>,
     defaultBookId: Long?,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val openedAt = remember { System.currentTimeMillis() }
     var duration by remember { mutableLongStateOf(minOf(30 * MINUTE, openedAt - dayStartEpochMs).coerceAtLeast(MINUTE)) }
-    var start by remember { mutableLongStateOf((openedAt - duration).coerceAtLeast(dayStartEpochMs)) }
+    var start by remember {
+        mutableLongStateOf(Overlaps.free(sessions, dayStartEpochMs, openedAt, duration) ?: (openedAt - duration).coerceAtLeast(dayStartEpochMs))
+    }
     var bookId by remember { mutableStateOf(defaultBookId) }
     var readId by remember { mutableStateOf<Long?>(null) }
     var page by remember { mutableStateOf("") }
+    var from by remember { mutableStateOf<String?>(null) }
     val now = System.currentTimeMillis()
     val end = start + duration
+    val (startAt, endAt) = Overlaps.settled(sessions, start, end)
+    val overlap = Overlaps.find(sessions, startAt, endAt, now)
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Log session")
         StepperRow("Start", formatTime(start, hours24), { d -> start = (start + d).coerceIn(dayStartEpochMs, now - MINUTE) })
@@ -336,15 +394,22 @@ fun LogSessionSheet(
             style = Type.caption,
             color = if (end > now) tokens.accent else tokens.inkSecondary,
         )
+        if (overlap != null && end <= now) OverlapNote(overlap, allBooks)
         BookChooser(books, bookId) {
-            if (it != bookId) readId = null
+            if (it != bookId) {
+                readId = null
+                from = null
+            }
             bookId = it
         }
         ReadOfBook(books.firstOrNull { it.id == bookId }, past, readId) { readId = it }
-        if (bookId != null) PageField("Page reached", page, { page = it })
-        SheetButtons(onDelete = null, saveLabel = "Log session", saveEnabled = end <= now) {
+        val book = allBooks.firstOrNull { it.id == bookId }
+        val usual = remember(book, readId, start, sessions) { bookAsRead(book, past, readId)?.let { PageTrail.fromAt(it, sessions, readId, start) } ?: 1 }
+        val backwards = book != null && SessionPageFields(from, usual, { from = it }, page, { page = it })
+        SheetButtons(onDelete = null, saveLabel = "Log session", saveEnabled = end <= now && overlap == null && !backwards) {
             val endPage = if (bookId == null) null else page.toIntOrNull()
-            app.clockChange { logSession(start, end, bookId, readId, endPage) }
+            val fromPage = if (bookId == null) null else fromPageOf(from, usual)
+            app.clockChange { logSession(startAt, endAt ?: end, bookId, readId, fromPage, endPage) }
             onDismiss()
         }
     }

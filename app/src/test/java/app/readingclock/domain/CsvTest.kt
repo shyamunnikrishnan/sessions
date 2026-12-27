@@ -55,15 +55,15 @@ class CsvTest {
     @Test fun perSessionCsvQuotesTitlesAndListsAdjustments() {
         val book = Book(id = 7, title = "Sapiens, a brief history", spineColor = "#A94F35", createdEpochMs = 0)
         val sessions = listOf(
-            Session(1, "2026-12-15", 7, ms(2026, 12, 15, 7, 45), ms(2026, 12, 15, 8, 12)),
+            Session(1, "2026-12-15", 7, ms(2026, 12, 15, 7, 45), ms(2026, 12, 15, 8, 12), 150, fromPage = 120),
             Session(2, "2026-12-15", null, ms(2026, 12, 15, 9, 0), null), // running: left out
         )
         val adjustments = listOf(Adjustment(1, "2026-12-15", 7, -30, ms(2026, 12, 15, 8, 20)))
         val csv = Export.perSessionCsv(sessions, adjustments, listOf(book), emptyList(), listOf(DailyGoal("2026-12-15", 7200)), 3600, zone)
         assertEquals(
-            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read\n" +
-                "2026-12-15,session,2026-12-15T07:45:00,2026-12-15T08:12:00,1620,7200,\"Sapiens, a brief history\",1\n" +
-                "2026-12-15,adjustment,2026-12-15T08:20:00,,-30,7200,\"Sapiens, a brief history\",1\n",
+            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page\n" +
+                "2026-12-15,session,2026-12-15T07:45:00,2026-12-15T08:12:00,1620,7200,\"Sapiens, a brief history\",1,120,150\n" +
+                "2026-12-15,adjustment,2026-12-15T08:20:00,,-30,7200,\"Sapiens, a brief history\",1,,\n",
             csv,
         )
     }
@@ -99,8 +99,8 @@ class CsvTest {
         assertEquals("date,minutes_read,goal_minutes,goal_met\n2026-12-15,45,,\n", Export.perDayCsv(rows))
         assertEquals("Sessions · daily reading\nTue, Dec 15 2026 — 45m\n", Export.perDayText(rows))
         assertEquals(
-            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read\n" +
-                "2026-12-15,session,2026-12-15T07:00:00,2026-12-15T07:45:00,2700,,,\n",
+            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page\n" +
+                "2026-12-15,session,2026-12-15T07:00:00,2026-12-15T07:45:00,2700,,,,,\n",
             Export.perSessionCsv(sessions, emptyList(), emptyList(), emptyList(), goals, 7200, zone),
         )
     }

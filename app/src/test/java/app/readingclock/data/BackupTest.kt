@@ -42,7 +42,7 @@ class BackupTest {
         sessions = listOf(
             Session(3, "2026-12-20", 7, 10_000, 20_000, 55),
             Session(40, "2026-12-21", null, 30_000, 40_000),
-            Session(41, "2025-01-02", 7, 1_000, 2_000, 300, readId = 4),
+            Session(41, "2025-01-02", 7, 1_000, 2_000, 300, readId = 4, fromPage = 280),
         ),
         adjustments = listOf(Adjustment(2, "2026-12-21", 9, -30, 50_000), Adjustment(5, "2026-12-21", null, 60, 60_000), Adjustment(6, "2025-01-02", 7, 90, 1_500, readId = 4)),
         goals = listOf(DailyGoal("2026-12-20", 7200), DailyGoal("2026-12-21", 0)),
@@ -58,12 +58,17 @@ class BackupTest {
         optJSONArray("past_reads")?.let { rows -> repeat(rows.length()) { rows.getJSONObject(it).apply { remove("end_page"); remove("skipped_pages") } } }
     }
 
+    private fun JSONObject.withoutFrom() = getJSONArray("sessions").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("from_page") } }
+
+    private fun List<Session>.withoutFrom() = map { it.copy(fromPage = null) }
+
     /** The file as 0.7 to 0.11 wrote it. */
     private fun version1(): String = edited {
         put("version", 1)
         withoutWords()
         withoutRanges()
         withoutLanguages()
+        withoutFrom()
         remove("past_reads")
         for (table in listOf("sessions", "adjustments")) getJSONArray(table).let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("read_id") } }
     }
@@ -110,21 +115,21 @@ class BackupTest {
     @Test fun backupsFromBeforeReadingAgainHaveOneReadPerBook() {
         val old = BackupFormat.decode(version1())
         assertEquals(
-            data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
+            data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null, fromPage = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
             old,
         )
     }
 
     /** An app that knows only version 1 must refuse this file rather than add the reads together. */
     @Test fun readsRaiseTheVersion() {
-        assertEquals(4, JSONObject(BackupFormat.encode(data)).getInt("version"))
+        assertEquals(5, JSONObject(BackupFormat.encode(data)).getInt("version"))
         assertTrue(BackupFormat.encode(data) != BackupFormat.encode(data.copy(reads = data.reads.map { it.copy(finishedEpochMs = 1) })))
     }
 
     /** The file as 0.12 and 1.0 wrote it. */
     @Test fun backupsFromBeforeLanguagesKeepEverythingElse() {
-        val old = BackupFormat.decode(edited { put("version", 2); withoutLanguages(); withoutWords(); withoutRanges() })
-        assertEquals(data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = data.reads.map { it.copy(endPage = null, skippedPages = null) }), old)
+        val old = BackupFormat.decode(edited { put("version", 2); withoutLanguages(); withoutWords(); withoutRanges(); withoutFrom() })
+        assertEquals(data.copy(sessions = data.sessions.withoutFrom(), books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = data.reads.map { it.copy(endPage = null, skippedPages = null) }), old)
     }
 
     /** The file as 1.1 to 1.3 wrote it. */
@@ -132,6 +137,7 @@ class BackupTest {
         val old = BackupFormat.decode(
             edited {
                 put("version", 3)
+                withoutFrom()
                 withoutWords()
                 withoutRanges()
                 getJSONObject("settings").apply { listOf("pace_from", "reading_speed", "own_reading_speed", "time_basis", "time_span", "hours_a_week", "show_usual_speed", "pace_in_words").forEach(::remove) }
@@ -140,6 +146,7 @@ class BackupTest {
         val d = Settings()
         assertEquals(
             data.copy(
+                sessions = data.sessions.withoutFrom(),
                 books = data.books.map { it.copy(wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) },
                 reads = data.reads.map { it.copy(endPage = null, skippedPages = null) },
                 settings = data.settings.copy(
@@ -157,6 +164,12 @@ class BackupTest {
         val old = BackupFormat.decode(edited { withoutRanges() })
         assertEquals(data.copy(books = data.books.map { it.copy(endPage = null, skippedPages = null, wordsOfPart = false) }, reads = data.reads.map { it.copy(endPage = null, skippedPages = null) }), old)
         assertEquals(400_000, old.books.first().wordCount)
+    }
+
+    /** The file as 1.4 wrote it. */
+    @Test fun backupsFromBeforeFromPagesKeepEverythingElse() {
+        val old = BackupFormat.decode(edited { put("version", 4); withoutFrom() })
+        assertEquals(data.copy(sessions = data.sessions.withoutFrom()), old)
     }
 
     @Test fun choicesThisVersionDoesNotKnowFallBack() {

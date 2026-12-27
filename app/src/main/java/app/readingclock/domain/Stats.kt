@@ -81,6 +81,8 @@ data class Stats(
     val finishes: List<BookFinish>,
     /** For all time, once there are books enough. */
     val speed: WorkedOutSpeed? = null,
+    /** For a year: its months up to today, each with the time of its books. */
+    val monthTimes: List<MonthTime> = emptyList(),
 ) {
     val isEmpty: Boolean get() = seconds <= 0 && finishes.isEmpty()
 
@@ -174,6 +176,7 @@ data class Stats(
                 languages = languages(all.books),
                 finishes = ownFinishes,
                 speed = speed,
+                monthTimes = if (year == null) emptyList() else TimeLines.months(year, todayKey, totals, books, ownSessions, ownAdjustments, nowEpochMs),
             )
         }
 

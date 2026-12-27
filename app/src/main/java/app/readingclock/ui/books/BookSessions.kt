@@ -26,6 +26,8 @@ import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
 import app.readingclock.data.Session
 import app.readingclock.domain.BookLog
+import app.readingclock.domain.PageTrail
+import app.readingclock.domain.Reads
 import app.readingclock.ui.BackButton
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.formatDayHeader
@@ -47,6 +49,11 @@ internal fun BookSessions(app: ReadingClockApp, book: Book, readId: Long?, readL
     val t = tokens
     var editing by remember { mutableStateOf<Any?>(null) }
     val entries = remember(data, readId) { BookLog.of(book.id, readId, data.sessions, data.adjustments) }
+    val trail = remember(data, readId) {
+        PageTrail.of(Reads.of(book, data.reads).firstOrNull { it.readId == readId }?.book ?: book, data.sessions, readId)
+    }
+    val pages = remember(trail) { BookLog.pages(trail) }
+    val waiting = remember(trail) { trail.toFill.flatMap { it.sessions }.mapTo(HashSet()) { it.id } }
     // The last one was deleted, or moved to another book.
     if (entries.isEmpty()) LaunchedEffect(Unit) { onBack() }
 
@@ -67,10 +74,10 @@ internal fun BookSessions(app: ReadingClockApp, book: Book, readId: Long?, readL
         itemsIndexed(entries, key = { _, e -> if (e is Session) "s${e.id}" else "a${(e as Adjustment).id}" }) { i, e ->
             if (i > 0) Hairline(Modifier.padding(horizontal = 20.dp))
             when (e) {
-                is Session -> SessionRow(e, book, data.now, day(e.dayKey)) { editing = e }
+                is Session -> SessionRow(e, book, data.now, day(e.dayKey), pages[e.id], addPages = e.id in waiting) { editing = e }
                 is Adjustment -> AdjustmentRow(e, book, day(e.dayKey)) { editing = e }
             }
         }
     }
-    EditEntrySheet(app, editing, data) { editing = null }
+    EditEntrySheet(app, editing, data, toPages = (editing as? Session)?.id in waiting) { editing = null }
 }

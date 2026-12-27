@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -17,25 +18,37 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withTranslation
 import app.readingclock.R
 import app.readingclock.data.Book
 import app.readingclock.data.CoverImages
+import app.readingclock.domain.BookTone
 import app.readingclock.domain.CoverWall
 import app.readingclock.domain.FactRow
 import app.readingclock.domain.Rgb
+import app.readingclock.domain.LinePiece
 import app.readingclock.domain.SpineColors
+import app.readingclock.domain.TimeLines
 import app.readingclock.domain.loadWithin
+import app.readingclock.ui.theme.DarkTokens
 import app.readingclock.ui.theme.Tokens
 import kotlin.math.roundToInt
+
+/** What a picture is drawn on: the app's dark or light, or, for one book, the colour of its cover. */
+enum class PictureGround { DARK, LIGHT, BOOK }
 
 /**
  * Draws a [SharePicture]. Everything is in the picture's own pixels on a plain canvas, so neither the
  * phone's density nor its text size changes it, and it can be drawn on any thread.
  *
- * One idea for all pictures: covers stand on a row of figures, under a large headline.
+ * One idea for all pictures: covers stand on a row of figures, under a large headline. The app's mark
+ * is at the top right. A month has a line of its books' time and a year a bar for each month; a year
+ * without its covers is a line for each month.
  */
 class PicturePainter(private val context: Context) {
 
@@ -51,14 +64,21 @@ class PicturePainter(private val context: Context) {
         return Typeface.CustomFallbackBuilder(family).setSystemFallback(fallback).setStyle(FontStyle(weight, FontStyle.FONT_SLANT_UPRIGHT)).build()
     }
 
-    /** The addresses of the covers [picture] shows, and the size to load them in: about what they are drawn at. */
-    private fun wanted(picture: SharePicture): Pair<List<String>, Int> {
-        val (books, width) = when (picture) {
-            is SharePicture.OfBook -> listOf(picture.book) to COVER_WIDTH
-            is SharePicture.OfPeriod -> wall(picture)?.let { shown(picture, it) to it.coverWidth } ?: (emptyList<Book>() to 0)
-        }
+    /**
+     * The addresses of the covers [picture] needs, each with the width to load it in: about what it is drawn
+     * at, or a small copy where only its colour is used.
+     */
+    private fun wanted(picture: SharePicture): Map<String, Int> {
         // A little over the size, as a cover that isn't quite 2:3 is cropped to it.
-        return books.mapNotNull { it.coverUrl }.distinct() to (width * 1.2f).roundToInt()
+        fun sized(books: List<Book>, width: Int) = books.mapNotNull { it.coverUrl }.associateWith { (width * 1.2f).roundToInt() }
+        return when (picture) {
+            is SharePicture.OfBook -> sized(listOf(picture.book), COVER_WIDTH)
+            is SharePicture.OfPeriod -> {
+                val pieces = if (picture.asLines) lines(picture).flatten() else TimeLines.ofMonth(picture.line, SPAN)
+                val colours = pieces.mapNotNull { it.book?.coverUrl }.associateWith { BookTone.WIDTH }
+                colours + (wall(picture)?.let { sized(shown(picture, it), it.coverWidth) }.orEmpty())
+            }
+        }
     }
 
     /**
@@ -66,30 +86,30 @@ class PicturePainter(private val context: Context) {
      * long wall takes no more memory than a short one.
      */
     suspend fun covers(picture: SharePicture): Map<String, Bitmap> {
-        val (urls, size) = wanted(picture)
-        return urls.mapNotNull { url -> CoverImages.load(context, url, size, size * 3 / 2, enlarge = false)?.let { url to it } }.toMap()
+        return wanted(picture).mapNotNull { (url, size) -> CoverImages.load(context, url, size, size * 3 / 2, enlarge = false)?.let { url to it } }.toMap()
     }
 
     /** How many covers of [picture] aren't in [covers]. */
-    fun missing(picture: SharePicture, covers: Map<String, Bitmap>): Int = wanted(picture).first.count { it !in covers }
+    fun missing(picture: SharePicture, covers: Map<String, Bitmap>): Int = wanted(picture).keys.count { it !in covers }
 
     /**
      * [covers] and those still missing, from the web. It takes no longer than [FETCH_MS]: what hasn't come by then,
      * or can't be had, stays out. [onSome] gets them as they come.
      */
     suspend fun fetchMissing(picture: SharePicture, covers: Map<String, Bitmap>, onSome: (Map<String, Bitmap>) -> Unit): Map<String, Bitmap> {
-        val (urls, size) = wanted(picture)
-        return covers + loadWithin(urls.filter { it !in covers }, FETCH_MS, FETCH_AT_ONCE, { onSome(covers + it) }) { url ->
+        val wanted = wanted(picture)
+        return covers + loadWithin(wanted.keys.filter { it !in covers }, FETCH_MS, FETCH_AT_ONCE, { onSome(covers + it) }) { url ->
+            val size = wanted.getValue(url)
             CoverImages.load(context, url, size, size * 3 / 2, enlarge = false, fetch = true)
         }
     }
 
-    /** With [signed], the app's name in the corner. */
+    /** With [signed], the app's logo and name in the corner. */
     fun draw(picture: SharePicture, colours: Tokens, signed: Boolean, covers: Map<String, Bitmap>): Bitmap {
         val bitmap = createBitmap(WIDTH, HEIGHT)
-        Page(Canvas(bitmap), colours, covers, bottom = if (signed) SIGNED else UNSIGNED).run {
+        Page(Canvas(bitmap), colours, covers).run {
             canvas.drawColor(colours.surface.toArgb())
-            if (signed) text(SIGNATURE, RIGHT, SIGNATURE_LINE, plain(SIGNATURE_SIZE), Paint.Align.RIGHT)
+            if (signed) signature()
             when (picture) {
                 is SharePicture.OfBook -> book(picture)
                 is SharePicture.OfPeriod -> period(picture)
@@ -99,21 +119,43 @@ class PicturePainter(private val context: Context) {
         return bitmap
     }
 
-    /** The same with and without the app's name, so that switching it off only moves the wall down a little. */
-    private fun wall(picture: SharePicture.OfPeriod): CoverWall? {
-        if (picture.covers.isEmpty()) return null
-        val top = MARGIN + (if (picture.captionBeside) YEAR_HEAD else CAPTION_HEAD) + SECTION
-        return CoverWall.fit(picture.covers.size, SPAN.toInt(), (floor(picture, SIGNED) - top).toInt(), MORE_LINE)
+    /** The colours for a book's own ground. Nothing on it is in the accent, which could clash with it. */
+    fun onOwnGround(picture: SharePicture.OfBook, covers: Map<String, Bitmap>): Tokens {
+        val ground = tone(picture.book, covers).ground
+        val ink = DarkTokens.inkPrimary
+        return DarkTokens.copy(surface = Color(ground), inkSecondary = Color(BookTone.quietOn(ground, ink.toArgb())), accent = ink)
     }
 
-    /** What the covers stand on, when the figures end at [bottom]: over the figures, and over the named book when there is one. */
-    private fun floor(picture: SharePicture.OfPeriod, bottom: Float): Float =
-        bottom - FACT_HEIGHT - SECTION - if (picture.named != null) NAMED_HEIGHT else 0f
+    private fun tone(book: Book, covers: Map<String, Bitmap>): BookTone {
+        val image = book.coverUrl?.let(covers::get) ?: return BookTone.ofSpine(Rgb.parse(book.spineColor) ?: DarkTokens.tickMark.toArgb())
+        val pixels = IntArray(BookTone.WIDTH * BookTone.HEIGHT)
+        image.scale(BookTone.WIDTH, BookTone.HEIGHT).getPixels(pixels, 0, BookTone.WIDTH, 0, 0, BookTone.WIDTH, BookTone.HEIGHT)
+        return BookTone.of(pixels)
+    }
+
+    /** The lines of a year without covers, one for each month up to today; empty for one without reading. */
+    private fun lines(picture: SharePicture.OfPeriod): List<List<LinePiece>> {
+        val longest = picture.months.maxOf { it.seconds }
+        return picture.months.map { TimeLines.ofYear(it, longest, SPAN) }
+    }
+
+    /** Fitted as if the figures ended a little higher than they do, which leaves some room under the headline. */
+    private fun wall(picture: SharePicture.OfPeriod): CoverWall? {
+        if (picture.covers.isEmpty()) return null
+        // Clear of the bars, also where there happen to be none: only a very full wall is that high.
+        val bars = if (picture.captionBeside && picture.covers.size > 1) UNDER_BARS else 0
+        val top = MARGIN + (if (picture.captionBeside) YEAR_HEAD else CAPTION_HEAD) + SECTION
+        return CoverWall.fit(picture.covers.size, SPAN.toInt(), (floor(picture) - WALL_ROOM - top).toInt() - bars, MORE_LINE)
+    }
+
+    /** What the covers stand on: over the figures, and over the named book when there is one. */
+    private fun floor(picture: SharePicture.OfPeriod): Float =
+        BOTTOM - FACT_HEIGHT - SECTION - if (picture.named != null) NAMED_HEIGHT else 0f
 
     /** Those finished last, when they don't all fit; still in the order they were finished. */
     private fun shown(picture: SharePicture.OfPeriod, wall: CoverWall): List<Book> = picture.covers.takeLast(wall.shown)
 
-    private inner class Page(val canvas: Canvas, val t: Tokens, val covers: Map<String, Bitmap>, val bottom: Float) {
+    private inner class Page(val canvas: Canvas, val t: Tokens, val covers: Map<String, Bitmap>) {
         private val ink = t.inkPrimary.toArgb()
         private val quiet = t.inkSecondary.toArgb()
         private val accent = t.accent.toArgb()
@@ -126,6 +168,57 @@ class PicturePainter(private val context: Context) {
         }
 
         fun plain(size: Float) = paint(plainFace, size, quiet)
+
+        /** The logo, centred over the app's name. */
+        fun signature() {
+            val name = plain(SIGNATURE_SIZE)
+            text(SIGNATURE, RIGHT, SIGNATURE_LINE, name, Paint.Align.RIGHT)
+            val logo = context.getDrawable(R.drawable.ic_launcher_monochrome)?.mutate() ?: return
+            // The drawing takes up the middle of the icon's own square.
+            val size = LOGO * LOGO_SQUARE / LOGO_INK
+            logo.setTint(quiet)
+            logo.setBounds(0, 0, size.roundToInt(), size.roundToInt())
+            canvas.withTranslation(RIGHT - name.measureText(SIGNATURE) / 2 - size / 2, MARGIN + LOGO / 2 - size / 2) { logo.draw(this) }
+        }
+
+        private fun bar(left: Float, top: Float, width: Float, height: Float, radius: Float, colour: Int) =
+            canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour })
+
+        /** The time of a month's books, in the colours of their covers. */
+        private fun monthLine(p: SharePicture.OfPeriod, top: Float) = TimeLines.ofMonth(p.line, SPAN).forEach {
+            bar(MARGIN + it.left, top, it.width, MONTH_LINE, PIECE_RADIUS, it.book?.let { b -> tone(b, covers).inMonth(t.isDark) } ?: t.tickMark.toArgb())
+        }
+
+        /** The time of each month, as wide as the year over it. */
+        private fun yearBars(p: SharePicture.OfPeriod, bottom: Float, width: Float) {
+            val step = (width - BAR_WIDTH) / 11
+            TimeLines.bars(p.months, BAR_HEIGHT).forEachIndexed { i, height ->
+                val left = MARGIN + p.months[i].month.monthValue.minus(1) * step
+                if (height > 0) bar(left, bottom - height, BAR_WIDTH, height, PIECE_RADIUS, accent)
+                else bar(left, bottom - STUB, BAR_WIDTH, STUB, STUB / 2, t.tickMark.toArgb())
+            }
+        }
+
+        /** A line with round ends, in which the colours meet. Everything is on whole pixels, or a hairline would show between two pieces. */
+        private fun line(pieces: List<LinePiece>, top: Float, height: Float, colour: (LinePiece) -> Int) = pieces.forEachIndexed { i, piece ->
+            val left = MARGIN + piece.left
+            val start = if (i == 0) height / 2 else 0f
+            val end = if (i == pieces.lastIndex) height / 2 else 0f
+            val shape = Path().apply { addRoundRect(left, top, left + piece.width, top + height, floatArrayOf(start, start, end, end, end, end, start, start), Path.Direction.CW) }
+            canvas.drawPath(shape, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour(piece) })
+        }
+
+        /** Each month a line, as long as its time and divided among its books. */
+        private fun yearLines(p: SharePicture.OfPeriod, top: Float) {
+            val rest = BookTone.mix(t.ringTrack.toArgb(), t.tickMark.toArgb(), 0.5)
+            // A book can be in many lines.
+            val tones = HashMap<Long, Int>()
+            lines(p).forEachIndexed { i, pieces ->
+                val y = top.roundToInt() + (p.months[i].month.monthValue - 1) * YEAR_LINE_STEP
+                if (pieces.isEmpty()) bar(MARGIN, y, STUB, YEAR_LINE, STUB / 2, t.tickMark.toArgb())
+                line(pieces, y, YEAR_LINE) { it.book?.let { b -> tones.getOrPut(b.id) { tone(b, covers).inYear(t.isDark) } } ?: rest }
+            }
+        }
 
         fun text(text: String, x: Float, baseline: Float, paint: TextPaint, align: Paint.Align = Paint.Align.LEFT) {
             paint.textAlign = align
@@ -163,7 +256,7 @@ class PicturePainter(private val context: Context) {
             val byline = p.byline.takeIf { it.isNotEmpty() }?.let { layout(it, plain(40f), SPAN.toInt(), 2) }
             val words = title.height + (byline?.let { it.height + 16 } ?: 0)
 
-            val room = bottom - FACT_HEIGHT - SECTION - words - WORDS_GAP - MARGIN
+            val room = BOTTOM - FACT_HEIGHT - SECTION - words - WORDS_GAP - MARGIN
             val image = p.book.coverUrl?.let(covers::get)
             // A cover keeps its own shape here, unless it is a very odd one.
             val shape = image?.let { it.width / it.height.toFloat() }?.takeIf { it in 0.5f..1.1f } ?: (2 / 3f)
@@ -210,9 +303,12 @@ class PicturePainter(private val context: Context) {
             }
 
             facts(p.facts)
-            val floor = floor(p, bottom)
+            if (p.asLines) return yearLines(p, baseline + UNDER_HEAD)
+            if (p.bars) yearBars(p, baseline + UNDER_HEAD + BAR_HEIGHT, Rect().also { head.getTextBounds(p.headline, 0, p.headline.length, it) }.width().toFloat())
+            if (p.line.isNotEmpty()) monthLine(p, baseline + CAPTION_DROP + UNDER_HEAD)
+            val floor = floor(p)
             p.named?.let { (label, book) ->
-                val y = bottom - FACT_HEIGHT - 66
+                val y = BOTTOM - FACT_HEIGHT - 66
                 text(label, MARGIN, y, plain(LABEL))
                 val title = layout(book.title.replace('\n', ' '), paint(titleFace, 56f, ink, -0.005f), SPAN.toInt(), 1)
                 draw(title, MARGIN, y - LABEL - 14 - title.height + (title.height - title.getLineBaseline(0)) * 0.5f)
@@ -248,8 +344,8 @@ class PicturePainter(private val context: Context) {
             var x = MARGIN
             facts.forEachIndexed { i, fact ->
                 value.color = if (fact.main) accent else ink
-                text(fact.value, x, bottom - 50, value)
-                text(fact.label, x, bottom, label)
+                text(fact.value, x, BOTTOM - 50, value)
+                text(fact.label, x, BOTTOM, label)
                 x += widths[i] * row.scale + row.gap
             }
         }
@@ -322,17 +418,23 @@ class PicturePainter(private val context: Context) {
         private const val SIGNATURE = "Sessions"
         private const val TIME_CAPTION = "spent reading"
 
-        private const val SIGNATURE_SIZE = 34f
+        /** The logo at the top right, and the app's name under it. [LOGO_INK] is how much of the icon's [LOGO_SQUARE] it fills. */
+        private const val LOGO = 82f
+        private const val LOGO_SQUARE = 108f
+        private const val LOGO_INK = 57f
+        private const val SIGNATURE_SIZE = 24f
+        private const val SIGNATURE_LINE = 201f
 
-        /** The app's name stands in the bottom right corner, a little into the margin, clear of every headline. */
-        private const val SIGNATURE_LINE = HEIGHT - 60f
+        /** Where the figures end. */
+        private const val BOTTOM = HEIGHT - MARGIN
 
-        /** Where the figures end: at the margin, or higher to make room for the app's name. */
-        private const val UNSIGNED = HEIGHT - MARGIN
-        private const val SIGNED = UNSIGNED - 50
+        /** How much higher the wall could be than it gets. */
+        private const val WALL_ROOM = 50
 
         private const val YEAR_SIZE = 260f
-        private const val HEAD_SIZE = 176f
+
+        /** A long month leaves room for the logo beside it. */
+        private const val HEAD_SIZE = 156f
         private const val CAPTION = 40f
         private const val CAPTION_DROP = 74f
         private const val VALUE = 60f
@@ -353,6 +455,21 @@ class PicturePainter(private val context: Context) {
 
         /** Between the headline, the covers and the figures. */
         private const val SECTION = 56f
+
+        /** From the headline to the line, the bars or the lines under it. */
+        private const val UNDER_HEAD = 52f
+        private const val PIECE_RADIUS = 4f
+        private const val MONTH_LINE = 16f
+        private const val BAR_WIDTH = 24f
+        private const val BAR_HEIGHT = 64f
+
+        /** What stands for a month without reading. */
+        private const val STUB = 6f
+        private const val YEAR_LINE = 28f
+        private const val YEAR_LINE_STEP = 68f
+
+        /** How much lower a year's covers begin, so that they stay clear of the bars. */
+        private const val UNDER_BARS = 23
 
         /** From the top of a figure to the bottom of its label. */
         private const val FACT_HEIGHT = 50 + VALUE * CAP

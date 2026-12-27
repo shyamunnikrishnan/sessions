@@ -9,9 +9,13 @@ import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import app.readingclock.domain.DayRules
+import app.readingclock.domain.Finishing
 import app.readingclock.domain.GoalDays
+import app.readingclock.domain.Overlaps
 import app.readingclock.domain.PageRange
+import app.readingclock.domain.PageTrail
 import app.readingclock.domain.Reads
+import app.readingclock.domain.SessionPages
 import app.readingclock.domain.TimerSnapshot
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
@@ -150,24 +154,29 @@ class TimerRepository(
 
     /**
      * Edits a logged session: new start and end (end ignored while it runs), book and which
-     * read of it (null = the latest), and the page reached (null = not noted). The session keeps its day; times are kept inside that reading
-     * day and never past now.
+     * read of it (null = the latest), and the pages it began at (null = where the reader was) and reached
+     * (null = not noted). The session keeps its day; times are kept inside that reading day and never past
+     * now. Times that would overlap another session stay as they were; the sheet doesn't offer to save them.
      */
-    suspend fun editSession(id: Long, startEpochMs: Long, endEpochMs: Long?, bookId: Long?, readId: Long?, endPage: Int?) = mutex.withLock {
+    suspend fun editSession(id: Long, startEpochMs: Long, endEpochMs: Long?, bookId: Long?, readId: Long?, fromPage: Int?, endPage: Int?) = mutex.withLock {
         val session = db.sessions().get(id) ?: return@withLock
         val resetHour = prefs.current().resetHour
         val dayStart = DayRules.dayStartEpochMs(session.dayKey, zone(), resetHour)
         val t = now()
-        val start = startEpochMs.coerceIn(dayStart, t)
-        val end = if (session.endEpochMs == null) null else (endEpochMs ?: session.endEpochMs).coerceIn(start, t)
+        var start = startEpochMs.coerceIn(dayStart, t)
+        var end = if (session.endEpochMs == null) null else (endEpochMs ?: session.endEpochMs).coerceIn(start, t)
+        if (Overlaps.find(db.sessions().all(), start, end, t, before = session) != null) {
+            start = session.startEpochMs
+            end = session.endEpochMs
+        }
         // What is being read now is always the latest read.
         val read = if (end == null) null else ownRead(bookId, readId)
-        db.sessions().update(session.copy(startEpochMs = start, endEpochMs = end, bookId = bookId, endPage = endPage, readId = read))
+        db.sessions().update(session.copy(startEpochMs = start, endEpochMs = end, bookId = bookId, fromPage = fromPage, endPage = endPage, readId = read))
     }
 
-    /** Notes the page reached in a session that has already stopped. */
-    suspend fun notePage(sessionId: Long, page: Int) = mutex.withLock {
-        db.sessions().get(sessionId)?.let { db.sessions().update(it.copy(endPage = page)) }
+    /** Notes the page reached in a session that has already stopped, and where it began, if not where the reader was. */
+    suspend fun notePage(sessionId: Long, fromPage: Int?, page: Int) = mutex.withLock {
+        db.sessions().get(sessionId)?.let { db.sessions().update(it.copy(fromPage = fromPage, endPage = page)) }
     }
 
     /** [readId] if it is a read of [bookId], else null: an entry must never point at another book's read. */
@@ -177,16 +186,13 @@ class TimerRepository(
     /**
      * Sets the page [bookId] is at now, in its latest read. With reading already logged, it is noted on the latest
      * session, so the time before it is never mistaken for time spent on later pages; a book with
-     * none gets it as its start page. Null takes back the page last noted.
+     * none gets it as its start page. Null takes back the page last noted. A session that went back to
+     * read something again is passed over.
      */
     suspend fun setCurrentPage(bookId: Long, page: Int?) = mutex.withLock {
-        val sessions = db.sessions().closedForBook(bookId)
-        val target = if (page != null) sessions.lastOrNull() else sessions.lastOrNull { it.endPage != null }
-        if (target != null) {
-            db.sessions().update(target.copy(endPage = page))
-        } else {
-            db.books().get(bookId)?.let { db.books().update(it.copy(startPage = page)) }
-        }
+        val book = db.books().get(bookId) ?: return@withLock
+        val noted = PageTrail.withCurrentPage(book, db.sessions().closedForBook(bookId), page)
+        if (noted != null) db.sessions().update(noted) else db.books().update(book.copy(startPage = page))
     }
 
     /** Deletes a session; deleting the running one stops the clock. */
@@ -194,18 +200,21 @@ class TimerRepository(
         db.sessions().get(id)?.let { db.sessions().delete(it) }
     }
 
-    /** Adds a finished session typed in by hand. It belongs to the reading day it starts in. */
-    suspend fun logSession(startEpochMs: Long, endEpochMs: Long, bookId: Long?, readId: Long?, endPage: Int?) = mutex.withLock {
+    /**
+     * Adds a finished session typed in by hand. It belongs to the reading day it starts in. Nothing is added
+     * when it overlaps another one, which the sheet doesn't offer.
+     */
+    suspend fun logSession(startEpochMs: Long, endEpochMs: Long, bookId: Long?, readId: Long?, fromPage: Int?, endPage: Int?) = mutex.withLock {
         val t = now()
         val end = endEpochMs.coerceAtMost(t)
         val start = startEpochMs.coerceAtMost(end)
-        if (end <= start) return@withLock
+        if (end <= start || Overlaps.find(db.sessions().all(), start, end, t) != null) return@withLock
         val settings = prefs.current()
         val dayKey = DayRules.dayKey(start, zone(), settings.resetHour)
         recordGoalIfAbsent(dayKey, settings)
         db.sessions().insert(
             Session(
-                dayKey = dayKey, bookId = bookId, startEpochMs = start, endEpochMs = end, endPage = endPage,
+                dayKey = dayKey, bookId = bookId, startEpochMs = start, endEpochMs = end, fromPage = fromPage, endPage = endPage,
                 readId = ownRead(bookId, readId),
             ),
         )
@@ -317,10 +326,17 @@ class TimerRepository(
         if (prefs.current().activeBookId == bookId) prefs.setActiveBookId(null)
     }
 
-    /** Marks a book being read as finished, with the pages that were read, if they were asked for. Nothing when it isn't being read any more. */
-    suspend fun finishBook(bookId: Long, range: PageRange?) = mutex.withLock {
+    /**
+     * Marks a book being read as finished, with the pages that were read, if they were asked for, and
+     * those of sessions that had none. Nothing when it isn't being read any more.
+     */
+    suspend fun finishBook(bookId: Long, range: PageRange?, pages: List<SessionPages> = emptyList()) = mutex.withLock {
         val book = db.books().get(bookId)?.takeIf { it.status == BookStatus.READING } ?: return@withLock
-        db.books().update((range?.on(book) ?: book).copy(status = BookStatus.FINISHED, finishedEpochMs = now()))
+        val finished = (range?.on(book) ?: book).copy(status = BookStatus.FINISHED, finishedEpochMs = now())
+        db.withTransaction {
+            Finishing.changed(book, finished, db.sessions().closedForBook(bookId), pages).forEach { db.sessions().update(it) }
+            db.books().update(finished)
+        }
         if (prefs.current().activeBookId == bookId) prefs.setActiveBookId(null)
     }
 

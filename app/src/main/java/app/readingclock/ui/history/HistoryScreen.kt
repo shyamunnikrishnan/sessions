@@ -272,12 +272,12 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     EditEntrySheet(app, editing, data) { editing = null }
 }
 
-/** Edits or deletes [entry], a session or an adjustment. Nothing for null. */
+/** Edits or deletes [entry], a session or an adjustment. Nothing for null. [toPages]: opened to fill in the pages of a session. */
 @Composable
-internal fun EditEntrySheet(app: ReadingClockApp, entry: Any?, data: HistoryData, onDismiss: () -> Unit) {
+internal fun EditEntrySheet(app: ReadingClockApp, entry: Any?, data: HistoryData, toPages: Boolean = false, onDismiss: () -> Unit) {
     val reading = data.books.filter { it.status == BookStatus.READING }
     when (entry) {
-        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.reads, onDismiss)
+        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.books, data.reads, data.sessions, toPages, onDismiss)
         is Adjustment -> EditAdjustmentSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.reads, data.settings.stepSeconds, onDismiss)
         else -> {}
     }

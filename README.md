@@ -47,6 +47,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 - Note the page you're on, and each book's page shows how much reading is left, around when you'll finish, and your pages over time.
 - Pick a date to finish by and see how much reading a day it takes.
 - Skip the notes, an introduction or pages in the middle, and they don't count as left to read.
+- Go back and read a chapter again: it counts for your pace, and you don't lose your place in the book.
 - Add word counts to two or more finished books, and the app works out your reading speed in words a minute.
 
 **Looking back**
@@ -54,7 +55,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 - A summary when you finish a book: time, days, sessions and pages an hour.
 - Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.
 - A short report for each month.
-- Share a finished book, a month, a year or all time as a picture, made on your phone.
+- Share a finished book, a month, a year or all time as a picture, made on your phone. A book can stand on the colour of its cover, and a year can be shown without its covers.
 
 **Your data stays yours**
 - Save everything to one file, or let the app save a weekly copy to a folder you choose.

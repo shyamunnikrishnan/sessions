@@ -99,6 +99,8 @@ data class Session(
     @ColumnInfo(name = "end_page") val endPage: Int? = null,
     /** The [PastRead] it belongs to. Null = the book's latest read. Always one of [bookId]'s own reads. */
     @ColumnInfo(name = "read_id") val readId: Long? = null,
+    /** Page it began at, if the user said so. Null = where the reader was. Read it through PageTrail. */
+    @ColumnInfo(name = "from_page") val fromPage: Int? = null,
 )
 
 @Entity(

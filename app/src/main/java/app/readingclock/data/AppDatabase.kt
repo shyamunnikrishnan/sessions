@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Book::class, Session::class, Adjustment::class, DailyGoal::class, PastRead::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
     // 2: page progress (books.total_pages, books.start_page, sessions.end_page).
     // 3: reading again (past_reads, sessions.read_id, adjustments.read_id), see MIGRATION_2_3.
@@ -18,6 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // 5: the words in a book (books.word_count).
     // 6: the last page read and the pages skipped (end_page and skipped_pages on books and past_reads), and
     //    what the words cover (books.words_of_part).
+    // 7: the page a session began at (sessions.from_page).
     autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -76,8 +77,15 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = SQL_5_6.forEach(db::execSQL)
         }
 
+        /** Only adds a column, empty for every session already here: each began where the reader was. */
+        val SQL_6_7 = listOf("ALTER TABLE `sessions` ADD COLUMN `from_page` INTEGER")
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) = SQL_6_7.forEach(db::execSQL)
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "reading_clock.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
     }
 }

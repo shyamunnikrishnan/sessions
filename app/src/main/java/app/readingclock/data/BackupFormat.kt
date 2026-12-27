@@ -45,8 +45,9 @@ object BackupFormat {
      * 2: reading again. An older app would add all reads of a book into one and lose their dates.
      * 3: the language of a book. An older app would drop it, also what the user picked, and say nothing.
      * 4: the words in a book and which pages are read. An older app would drop what the user typed, and say nothing.
+     * 5: the page a session began at. An older app would drop it, and take what was read again for a mistake.
      */
-    const val VERSION = 4
+    const val VERSION = 5
     const val COVER_DIR = "covers/"
     /** From before the app was renamed (1.0). Every backup carries it, so it never changes. */
     private const val NAME = "reading-clock-backup"
@@ -147,6 +148,7 @@ object BackupFormat {
                     .putNullable("end_epoch_ms", it.endEpochMs)
                     .putNullable("end_page", it.endPage)
                     .putNullable("read_id", it.readId)
+                    .putNullable("from_page", it.fromPage)
             },
         )
         .put(
@@ -234,6 +236,7 @@ object BackupFormat {
                 endEpochMs = it.getLong("end_epoch_ms"),
                 endPage = it.intOrNull("end_page"),
                 readId = it.longOrNull("read_id"),
+                fromPage = it.intOrNull("from_page"),
             )
         }
         checkIds(sessions.map { it.id })

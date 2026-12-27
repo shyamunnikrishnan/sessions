@@ -48,7 +48,7 @@ data class BookSummary(
                 finished = finishedMs != null,
                 pagesPerHour = Pages.perHour(book, sessions, readId),
                 averageSessionSeconds = if (over.isEmpty()) null else over.sumOf { History.sessionSeconds(it, nowEpochMs) } / over.size,
-                pagesOfPart = PagesToRead.countOfPart(book, over.filter { it.endPage != null }.maxByOrNull { it.startEpochMs }?.endPage),
+                pagesOfPart = PagesToRead.countOfPart(book, PageTrail.of(book, over, readId).furthest),
             )
         }
     }

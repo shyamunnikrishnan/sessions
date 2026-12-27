@@ -12,7 +12,7 @@ data class GraphPoint(val epochMs: Long, val page: Double, val height: Double = 
 
 /** Pages over time, for the latest read. */
 data class PageGraph(
-    /** From the start of the read through every noted page to now. */
+    /** From the start of the read through the furthest page at every note to now. */
     val read: List<GraphPoint>,
     /** Where the last point of [read] leads to; null without a finish date. */
     val finish: GraphPoint?,
@@ -150,7 +150,8 @@ data class BookPage(
 
         private fun graph(book: Book, progress: PageProgress?, own: List<Session>, adjustments: List<Adjustment>, finish: Finish?, usualFinish: Finish?, now: Long): PageGraph? {
             val closed = own.filter { it.endEpochMs != null }.sortedBy { it.startEpochMs }
-            val noted = Pages.noted(book, closed)
+            // Level while something is read again.
+            val noted = PageTrail.of(book, closed).reached
             // Timed, but no page noted: where the reader is isn't known.
             if (noted.isEmpty() && (own.isNotEmpty() || adjustments.isNotEmpty())) return null
             val toRead = PagesToRead.of(book)
@@ -159,7 +160,7 @@ data class BookPage(
             val current = progress?.currentPage ?: start
             val total = EndPage.of(book, progress?.currentPage)?.takeIf { it >= current }
             val begun = closed.firstOrNull()?.startEpochMs
-            val read = listOfNotNull(begun?.let { at(it, start) }) + noted.map { at(it.endEpochMs!!, it.endPage!!) } + at(maxOf(now, noted.lastOrNull()?.endEpochMs ?: now), current)
+            val read = listOfNotNull(begun?.let { at(it, start) }) + noted.map { at(it.session.endEpochMs!!, it.page) } + at(maxOf(now, noted.lastOrNull()?.session?.endEpochMs ?: now), current)
             fun point(f: Finish?) = if (f == null || total == null) null else at(now + (f.days * DAY_MS).toLong(), total)
             val end = point(finish)
             if (read.size < 2 && end == null) return null

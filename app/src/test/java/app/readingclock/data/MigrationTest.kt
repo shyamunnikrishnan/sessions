@@ -136,6 +136,27 @@ class MigrationTest {
         assertEquals(schema(6).getJSONArray("entities").length(), all.size)
     }
 
+    @Test fun thePageASessionBeganAtIsOnlyAdded() {
+        // As 1.4 left it, with a part of a book and pages noted.
+        val db = filled3().apply {
+            (AppDatabase.SQL_3_4 + AppDatabase.SQL_4_5 + AppDatabase.SQL_5_6).forEach { run(it) }
+            run("UPDATE books SET end_page = 380, skipped_pages = '120-164', word_count = 155000, words_of_part = 1 WHERE id = 1")
+        }
+        val all = tables + "past_reads"
+        val columns = all.associateWith { t -> db.rows("PRAGMA table_info($t)").joinToString { it[1] as String } }
+        fun contents() = all.associateWith { t -> db.rows("SELECT ${columns[t]} FROM $t ORDER BY 1") }
+        val before = contents()
+        assertEquals(listOf(2, 3, 2, 2, 2), all.map { before.getValue(it).size })
+        AppDatabase.SQL_6_7.forEach { db.run(it) }
+        assertEquals(before, contents())
+        assertEquals(listOf(listOf(0)), db.rows("SELECT COUNT(from_page) FROM sessions"))
+        val fresh = create(7)
+        for (table in all) for (pragma in listOf("table_info", "foreign_key_list", "index_list")) {
+            assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), db.rows("PRAGMA $pragma($table)"))
+        }
+        assertEquals(schema(7).getJSONArray("entities").length(), all.size)
+    }
+
     @Test fun deletingABookKeepsItsTimeAndDropsItsReads() {
         val db = filled().apply { migrate() }
         db.run("INSERT INTO past_reads VALUES (1, 1, 10, 20, 12)")

@@ -31,7 +31,7 @@ object ReadingSpeed {
      * null for fewer than [MIN_BOOKS] books. "Mostly timed" means: the whole read is no faster than 150
      * pages an hour, or 700 words a minute, and neither are the stretches between noted pages that make
      * up four fifths of it. A read of only a part of the book counts for the words of that part
-     * ([WordCount.ofRead]).
+     * ([WordCount.ofRead]), and pages that were read again count again.
      */
     fun workedOut(books: List<Book>, past: List<PastRead>, sessions: List<Session>, adjustments: List<Adjustment>): WorkedOutSpeed? {
         val counted = books.filter { WordCount.known(it) != null }
@@ -43,7 +43,9 @@ object ReadingSpeed {
             val key = read.book.id to read.readId
             val own = sessionsOf[key].orEmpty()
             val seconds = own.sumOf { History.sessionSeconds(it, 0) } + adjustmentsOf[key].orEmpty().sumOf { it.deltaSeconds }
-            val words = WordCount.ofRead(read.book, latest.getValue(read.book.id)) ?: return@mapNotNull null
+            val once = WordCount.ofRead(read.book, latest.getValue(read.book.id)) ?: return@mapNotNull null
+            // What was read twice took its time twice.
+            val words = once * (1 + Pages.readTwiceShare(read.book, own, read.readId))
             if (seconds < Pages.MIN_SECONDS || words * 60 / seconds > MAX_WORDS_PER_MINUTE) return@mapNotNull null
             if (Pages.timedShare(read.book, own, read.readId, seconds)?.let { it < MIN_TIMED } == true) return@mapNotNull null
             Triple(read.book.id, words, seconds)

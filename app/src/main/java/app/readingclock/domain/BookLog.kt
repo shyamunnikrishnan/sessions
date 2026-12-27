@@ -14,6 +14,18 @@ object BookLog {
             .map { it.what }
     }
 
+    /**
+     * "Page 100 – 120" for every session of one read with a page noted, and "Page 120 – ?" or "Page ? – 30"
+     * for those in [PageTrail.toFill]. A session without a note that counts with a later one says nothing.
+     */
+    fun pages(trail: PageTrail): Map<Long, String> {
+        val pages = HashMap<Long, String>()
+        trail.reached.forEach { r -> r.session.endPage?.let { pages[r.session.id] = "Page $it" } }
+        trail.noted.filter { it.from < it.to }.forEach { pages[it.sessions.last().id] = "Page ${it.from} – ${it.to}" }
+        trail.toFill.forEach { w -> w.sessions.forEach { pages[it.id] = "Page ${w.from ?: "?"} – ${if (w.from == null) w.to else "?"}" } }
+        return pages
+    }
+
     /** "26 sessions", "1 session · 2 adjustments": the list is longer than the number of sessions when time was added by hand. */
     fun counted(entries: List<Any>): String {
         fun some(n: Int, one: String) = if (n == 0) null else if (n == 1) "1 $one" else "$n ${one}s"

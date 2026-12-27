@@ -37,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -284,14 +283,7 @@ private fun BookFields(title: String, onTitle: (String) -> Unit, author: String,
 /** Optional page numbers. The total may come from book data; editions differ, so it can always be changed. */
 @Composable
 private fun PageFields(total: String, onTotal: (String) -> Unit, page: String, onPage: (String) -> Unit) {
-    // Side by side, the labels would wrap at large text sizes and run into the field above.
-    if (LocalDensity.current.fontScale >= 1.3f) {
-        PageField("Total pages", total, onTotal, Modifier.padding(top = 8.dp))
-        PageField("Page I'm on now", page, onPage, Modifier.padding(top = 8.dp))
-    } else Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PageField("Total pages", total, onTotal, Modifier.weight(1f))
-        PageField("Page I'm on now", page, onPage, Modifier.weight(1f))
-    }
+    PagePair({ PageField("Total pages", total, onTotal, it) }, { PageField("Page I'm on now", page, onPage, it) })
 }
 
 /** [selected] is the book's colour, [picked] or automatic. [onPick] gets null for automatic, else the colour as it is stored. */

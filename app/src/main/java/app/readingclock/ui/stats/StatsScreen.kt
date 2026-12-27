@@ -316,7 +316,7 @@ private fun Head(s: Stats, years: List<Int>, yearsRead: List<Int>, onYear: (Int)
         if (s.finishes.isNotEmpty()) (if (s.finishes.size == 1) "Book finished" else "Books finished") to number(s.finishes.size) else null,
         if (s.seconds > 0) "Time read" to Durations.short(s.seconds) else null,
         if (s.daysRead > 0) (if (s.daysRead == 1) "Day read" else "Days read") to number(s.daysRead) else null,
-        if (s.pages > 0) (if (s.pages == 1) "Page" else "Pages") to number(s.pages) else null,
+        if (s.pages > 0) (if (s.pages == 1) "Page read" else "Pages read") to number(s.pages) else null,
     )
     figures.chunked(2).forEach { pair ->
         MetricRow {

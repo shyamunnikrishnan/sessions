@@ -264,7 +264,7 @@ fun TodayScreen(
             onAdded = { showLinkMessage("Added ${it.title}", "Add on Goodreads", GoodreadsLinks.book(it.title, it.author, it.isbn)) },
             onDismiss = close,
         )
-        is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), pastReads, close)
+        is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), allBooks, pastReads, allSessions, onDismiss = close)
         is TodaySheet.EditAdjustment -> EditAdjustmentSheet(
             app, open.adjustment, choosableBooks(booksNow, allBooks, open.adjustment.bookId), pastReads, s.stepSeconds, close,
         )
@@ -275,7 +275,7 @@ fun TodayScreen(
         TodaySheet.LogSession -> {
             val zone = ZoneId.systemDefault()
             val todayKey = DayRules.dayKey(System.currentTimeMillis(), zone, resetHour)
-            LogSessionSheet(app, DayRules.dayStartEpochMs(todayKey, zone, resetHour), booksNow, pastReads, s.activeBookId, close)
+            LogSessionSheet(app, DayRules.dayStartEpochMs(todayKey, zone, resetHour), booksNow, allBooks, pastReads, allSessions, s.activeBookId, close)
         }
     }
 }
@@ -473,6 +473,7 @@ private fun LogRow(
     onClick: () -> Unit,
     trailingAccent: Boolean = false,
     subtitleLines: Int = 1,
+    action: String? = null,
 ) {
     val t = tokens
     Row(
@@ -487,16 +488,22 @@ private fun LogRow(
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             title()
             Text(subtitle, style = Type.caption, color = t.inkSecondary, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
+            if (action != null) Text(action, style = Type.captionMedium, color = t.accent)
         }
         if (trailing != null) Text(trailing, style = Type.bodyBold, color = if (trailingAccent) t.accent else t.inkPrimary)
     }
 }
 
-/** With [day], in a list of one book, that takes the place of its title, and the page noted is there too. */
+/**
+ * With [day], in a list of one book, that takes the place of its title, and [pages] are there too.
+ * [addPages]: its time counts for no pages yet.
+ */
 @Composable
-fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, onClick: () -> Unit) {
+fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, pages: String? = null, addPages: Boolean = false, onClick: () -> Unit) {
     val t = tokens
     val running = session.endEpochMs == null
+    // At large text sizes the pages would be cut off at the end of the times.
+    val large = LocalDensity.current.fontScale >= 1.3f
     LogRow(
         spine = book?.spineColor,
         title = {
@@ -508,8 +515,9 @@ fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, on
                 Text("Unassigned", style = Type.body, color = t.inkSecondary)
             }
         },
-        subtitle = formatTimeRange(session.startEpochMs, session.endEpochMs, hours24) + if (day != null && session.endPage != null) " · Page ${session.endPage}" else "",
-        subtitleLines = if (day != null) 2 else 1,
+        subtitle = formatTimeRange(session.startEpochMs, session.endEpochMs, hours24) + pages?.let { (if (large) "\n" else " · ") + it }.orEmpty(),
+        subtitleLines = if (day == null) 1 else if (large) 3 else 2,
+        action = if (addPages) "Add pages" else null,
         trailing = Durations.short(History.sessionSeconds(session, now)),
         onClick = onClick,
         trailingAccent = running,

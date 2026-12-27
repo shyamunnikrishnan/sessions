@@ -8,10 +8,13 @@ import app.readingclock.data.Book
 import app.readingclock.data.BookStatus
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
+import app.readingclock.domain.Finishing
 import app.readingclock.domain.GoodreadsLinks
 import app.readingclock.domain.PageRange
+import app.readingclock.domain.PageTrail
 import app.readingclock.domain.Pages
 import app.readingclock.domain.Reads
+import app.readingclock.domain.SessionPages
 import app.readingclock.domain.StartPage
 import app.readingclock.ui.sheets.BookActionsSheet
 import app.readingclock.ui.sheets.EditBookSheet
@@ -27,7 +30,7 @@ internal sealed interface BookSheet {
     data class Actions(val book: Book) : BookSheet
     /** [toWords]: opened to add a word count. */
     data class Edit(val book: Book, val otherStart: OtherStart? = null, val toWords: Boolean = false) : BookSheet
-    /** Asks for the pages read where that isn't clear, and marks the book as finished. */
+    /** Asks for the pages read where they aren't clear, and marks the book as finished. */
     data class Finish(val bookId: Long) : BookSheet
     data class Summary(val bookId: Long, val justFinished: Boolean) : BookSheet
     /** [sessionId] is the session just stopped, or null when it wasn't opened by stopping the clock. */
@@ -92,7 +95,7 @@ internal fun BookSheets(
             // After stopping, only until the first page is noted: it would be a nag every time.
             val askStart = StartPage.known(book) == null && (sheet.sessionId == null || Pages.needsCurrentPage(book, sessions))
             NotePageSheet(
-                app, sheet.sessionId, book, lastPage,
+                app, sheet.sessionId, book, PageTrail.fromAt(book, sessions, readId = null, Long.MAX_VALUE, except = sheet.sessionId), lastPage,
                 onOtherStart = if (askStart) { page, total -> onOpen(BookSheet.Edit(book, OtherStart(page, total))) } else null,
                 onReachedEnd = { offerFinish(book) },
                 onDismiss = close,
@@ -101,9 +104,9 @@ internal fun BookSheets(
         is BookSheet.Finish -> {
             val book = tables.books.firstOrNull { it.id == sheet.bookId && it.status == BookStatus.READING }
             val reached = book?.let(::pageOf)
-            val ask = book?.let { PageRange.toAsk(it, reached) }
-            val finish: (Book, PageRange?) -> Unit = { b, range ->
-                app.clockChange { finishBook(b.id, range) }
+            val ask = book?.let { Finishing.toAsk(it, sessions) }
+            val finish: (Book, PageRange?, List<SessionPages>) -> Unit = { b, range, pages ->
+                app.clockChange { finishBook(b.id, range, pages) }
                 // The summary has the Goodreads link; a read without any time has no summary.
                 if (summariesOf(b, finishing = true).any { it.number == it.of }) onOpen(BookSheet.Summary(b.id, justFinished = true))
                 else {
@@ -113,8 +116,8 @@ internal fun BookSheets(
             }
             when {
                 book == null -> LaunchedEffect(Unit) { close() } // finished or deleted meanwhile
-                ask == null -> LaunchedEffect(Unit) { finish(book, null) }
-                else -> FinishSheet(book, ask, reached, { finish(book, it) }, onSkipped = { onOpen(BookSheet.Edit(book)) }, close)
+                ask == null -> LaunchedEffect(Unit) { finish(book, null, emptyList()) }
+                else -> FinishSheet(book, sessions, ask, reached, { range, pages -> finish(book, range, pages) }, onSkipped = { onOpen(BookSheet.Edit(book)) }, close)
             }
         }
         is BookSheet.Summary -> tables.books.firstOrNull { it.id == sheet.bookId }?.let { book ->

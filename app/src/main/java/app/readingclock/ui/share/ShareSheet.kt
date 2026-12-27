@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,7 +69,7 @@ fun ShareButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-private data class Choice(val dark: Boolean, val timed: Boolean, val signed: Boolean)
+private data class Choice(val ground: PictureGround, val timed: Boolean, val signed: Boolean, val covered: Boolean)
 
 /** The covers there are so far. [all] once no more will come. */
 private class Covers(val here: Map<String, Bitmap>, val all: Boolean)
@@ -88,42 +89,54 @@ fun ShareSheet(picture: SharePicture, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as ReadingClockApp
     val scope = rememberCoroutineScope()
-    var dark by rememberSaveable { mutableStateOf(t.isDark) }
+    var ground by rememberSaveable { mutableStateOf(if (t.isDark) PictureGround.DARK else PictureGround.LIGHT) }
     var timed by rememberSaveable { mutableStateOf(true) }
     var signed by rememberSaveable { mutableStateOf(true) }
-    val choice = Choice(dark, timed, signed)
-    val withoutTime = remember(picture) { picture.withoutTime() }
-    val shown = if (timed) picture else withoutTime ?: picture
+    var covered by rememberSaveable { mutableStateOf(true) }
+    val choice = Choice(ground, timed, signed, covered)
+    val withoutCovers = remember(picture) { (picture as? SharePicture.OfPeriod)?.withoutCovers() }
+    // The time is all there is without the covers, so then it has no switch.
+    val whole = if (covered) picture else withoutCovers ?: picture
+    val withoutTime = remember(whole) { whole.withoutTime() }
+    val shown = if (timed) whole else withoutTime ?: whole
     val accent = remember { app.accents.last }
 
     val painter = remember { PicturePainter(app) }
-    var covers by remember { mutableStateOf<Covers?>(null) }
+    // Apart for the picture with its covers and the one without, which needs other books' colours.
+    val coversOf = remember { mutableStateMapOf<Boolean, Covers>() }
+    val covers = coversOf[covered]
     var drawn by remember { mutableStateOf<Drawn?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
 
-    LaunchedEffect(picture) {
+    LaunchedEffect(picture, covered) {
+        if (coversOf[covered]?.all == true) return@LaunchedEffect
         withContext(Dispatchers.Default) {
-            val here = painter.covers(picture)
+            val here = painter.covers(whole)
             // At once with what is on the phone, and again as the others come.
-            covers = Covers(here, all = painter.missing(picture, here) == 0)
-            if (covers?.all == true) return@withContext
+            val all = painter.missing(whole, here) == 0
+            coversOf[covered] = Covers(here, all)
+            if (all) return@withContext
             var last = SystemClock.elapsedRealtime()
-            val found = painter.fetchMissing(picture, here) { some ->
+            val found = painter.fetchMissing(whole, here) { some ->
                 val now = SystemClock.elapsedRealtime()
                 if (now - last >= REDRAW_MS) {
                     last = now
-                    covers = Covers(some, all = false)
+                    coversOf[covered] = Covers(some, all = false)
                 }
             }
-            covers = Covers(found, all = true)
+            coversOf[covered] = Covers(found, all = true)
         }
     }
     LaunchedEffect(picture, choice, covers) {
         val ready = covers ?: return@LaunchedEffect
         try {
-            val colours = (if (dark) DarkTokens else LightTokens).with(accent)
-            drawn = Drawn(withContext(Dispatchers.Default) { painter.draw(shown, colours, signed, ready.here) }, choice, ready)
+            val bitmap = withContext(Dispatchers.Default) {
+                val colours = if (ground == PictureGround.BOOK && shown is SharePicture.OfBook) painter.onOwnGround(shown, ready.here)
+                else (if (ground == PictureGround.LIGHT) LightTokens else DarkTokens).with(accent)
+                painter.draw(shown, colours, signed, ready.here)
+            }
+            drawn = Drawn(bitmap, choice, ready)
             error = null
         } catch (e: CancellationException) {
             throw e
@@ -140,7 +153,8 @@ fun ShareSheet(picture: SharePicture, onDismiss: () -> Unit) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
-                            .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.5f).dp)
+                            // With three switches a little lower, so that they all fit under it on most phones.
+                            .heightIn(max = (LocalConfiguration.current.screenHeightDp * if (withoutCovers != null) 0.46f else 0.5f).dp)
                             .aspectRatio(PicturePainter.WIDTH / PicturePainter.HEIGHT.toFloat(), matchHeightConstraintsFirst = true)
                             .clip(shape).background(t.surfaceElevated).border(1.dp, t.ringTrack, shape),
                     ) {
@@ -150,7 +164,11 @@ fun ShareSheet(picture: SharePicture, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Segmented(listOf(true to "Dark", false to "Light"), dark, { dark = it }, Modifier.fillMaxWidth().padding(top = 16.dp))
+                Segmented(
+                    listOfNotNull(PictureGround.DARK to "Dark", PictureGround.LIGHT to "Light", if (picture is SharePicture.OfBook) PictureGround.BOOK to "Book" else null),
+                    ground, { ground = it }, Modifier.fillMaxWidth().padding(top = 16.dp),
+                )
+                if (withoutCovers != null) SwitchRow("Show covers", null, covered, horizontalPadding = 0.dp) { covered = it }
                 if (withoutTime != null) SwitchRow("Show reading time", null, timed, horizontalPadding = 0.dp) { timed = it }
                 SwitchRow("Show the app's name", null, signed, horizontalPadding = 0.dp) { signed = it }
                 error?.let { Text(it, style = Type.caption, color = t.inkSecondary) }

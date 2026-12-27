@@ -107,6 +107,32 @@ class SharePictureTest {
         assertEquals("reading-2026-12", p.fileName)
     }
 
+    @Test fun `a name under a single cover is that book's`() {
+        val dorian = book(1, "2026-12-03", title = "Dorian Gray")
+        val middlemarch = book(2, title = "Middlemarch")
+        val sessions = listOf(session(1, "2026-12-02", 60, 1), session(2, "2026-12-03", 90, 2))
+        val p = month(sessions, listOf(dorian, middlemarch))
+        assertEquals(listOf(1L), p.covers.map { it.id })
+        assertEquals("Finished" to 1L, p.named?.let { it.first to it.second.id })
+        // The one read most keeps its piece of the line, and is said in words.
+        assertEquals(listOf(1L to 3600L, 2L to 5400L), p.line.map { it.book?.id to it.seconds })
+        assertTrue(p.description, p.description.endsWith("Finished: Dorian Gray. Most read: Middlemarch."))
+        assertEquals(p.named, p.withoutTime()!!.named)
+        // Finished and read most.
+        val both = month(listOf(session(1, "2026-12-02", 120, 1), sessions[1]), listOf(dorian, middlemarch))
+        assertEquals("Most read" to 1L, both.named?.let { it.first to it.second.id })
+        assertTrue(both.description, both.description.endsWith("Finished: Dorian Gray. Most read: Dorian Gray."))
+        // Finished without any time in the month.
+        val untimed = month(sessions.drop(1), listOf(dorian, middlemarch))
+        assertEquals("Finished" to 1L, untimed.named?.let { it.first to it.second.id })
+        assertTrue(untimed.description, untimed.description.endsWith("Finished: Dorian Gray. Book read: Middlemarch."))
+        // With several covers it is one of many, and named as before.
+        val two = month(sessions, listOf(dorian, middlemarch, book(3, "2026-12-04")))
+        assertEquals("Most read" to 2L, two.named?.let { it.first to it.second.id })
+        // A year and all time name no book beside a finished one.
+        for (year in listOf(2026, null)) assertNull(stats(year, sessions, listOf(dorian, middlemarch)).named)
+    }
+
     @Test fun `a month with nothing finished shows the book that was read`() {
         val p = month(listOf(session(1, "2026-11-02", 60, 1)), listOf(book(1)), "2026-11")
         assertEquals("2026", p.caption)
@@ -133,7 +159,7 @@ class SharePictureTest {
         assertEquals("2026" to "so far", p.headline to p.caption)
         assertEquals(listOf(1L, 2L), p.covers.map { it.id })
         assertNull(p.named)
-        assertEquals(listOf("Books finished" to "2", "Time read" to "110h", "Days read" to "2", "Pages" to "99"), p.figures())
+        assertEquals(listOf("Books finished" to "2", "Time read" to "110h", "Days read" to "2", "Pages read" to "99"), p.figures())
         assertEquals("Time read", p.facts.single { it.main }.label)
     }
 
@@ -171,6 +197,59 @@ class SharePictureTest {
 
     @Test fun `it can't be left out when it is the picture`() {
         assertNull(month(listOf(session(1, "2026-12-02", 65, null)), emptyList()).withoutTime())
+    }
+
+    // Lines and bars
+
+    /** Three months of reading: book 1 finished, book 2 not, and some time without a book. */
+    private val spring = listOf(
+        session(1, "2026-01-02", 60, 1), session(2, "2026-01-03", 30, 2), session(3, "2026-02-02", 90, 1), session(4, "2026-04-02", 45, null),
+    )
+
+    @Test fun `a month has a line of its books and the rest`() {
+        val sessions = listOf(session(1, "2026-12-02", 60, 1), session(2, "2026-12-03", 90, 3), session(3, "2026-12-04", 20, 4), session(4, "2026-12-05", 10, null))
+        val p = month(sessions, listOf(book(1, "2026-12-03"), book(3), book(4)))
+        assertEquals(listOf(1L to 3600L, 3L to 5400L, null to 1800L), p.line.map { it.book?.id to it.seconds })
+        // As long as the time that is shown, and gone with it.
+        assertEquals(180 * 60L, p.line.sumOf { it.seconds })
+        assertTrue(p.withoutTime()!!.line.isEmpty())
+        // One book alone, or no book at all, has none. Nor has a month ever a picture without covers.
+        assertTrue(month(sessions.take(1), listOf(book(1, "2026-12-03"))).line.isEmpty())
+        assertTrue(month(listOf(session(1, "2026-12-02", 65, null)), emptyList()).line.isEmpty())
+        assertNull(p.withoutCovers())
+    }
+
+    @Test fun `a year has bars from two books and two months on`() {
+        val two = listOf(book(1, "2026-02-03"), book(2, "2026-04-03"))
+        val p = stats(2026, spring, two)
+        assertTrue(p.bars)
+        assertEquals(12, p.months.size)
+        assertEquals(listOf(5400L, 5400L, 0L, 2700L, 0L), p.months.take(5).map { it.seconds })
+        assertFalse(p.withoutTime()!!.bars)
+        assertFalse(stats(2026, spring, listOf(two[0], book(2))).bars)
+        assertFalse(stats(2026, spring.take(2), two).bars)
+        assertFalse(stats(null, spring, two).bars)
+        assertNull(stats(null, spring, two).withoutCovers())
+    }
+
+    @Test fun `a year without its covers names no book and keeps its time`() {
+        val books = listOf(book(1, "2026-02-03", title = "Emma"), book(2, title = "Dracula"))
+        val p = stats(2026, spring, books)
+        val lines = p.withoutCovers()!!
+        assertTrue(lines.asLines)
+        assertFalse(lines.bars)
+        assertNull(lines.withoutTime())
+        assertEquals(p.facts, lines.facts)
+        assertEquals("2026 so far. Book finished: 1. Time read: 3h 45m. Days read: 4.", lines.description.replace(Regex(" Pages? read: \\d+\\."), ""))
+        assertEquals("reading-2026", lines.fileName)
+        // The most read book stands in where nothing was finished; it goes too.
+        val none = stats(2026, spring, listOf(book(1, title = "Emma"), book(2, title = "Dracula")))
+        assertTrue("Emma" in none.description)
+        assertFalse("Emma" in none.withoutCovers()!!.description)
+        assertNull(none.withoutCovers()!!.named)
+        // Two months are too few lines, and without covers there is nothing to switch off.
+        assertNull(stats(2026, spring.take(3), books).withoutCovers())
+        assertNull(stats(2026, spring.map { it.copy(bookId = null) }, emptyList()).withoutCovers())
     }
 
     // File names

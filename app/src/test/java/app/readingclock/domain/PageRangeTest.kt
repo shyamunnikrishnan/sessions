@@ -98,7 +98,7 @@ class PageRangeTest {
         val b = book(start = 20, end = 350)
         assertEquals(Pages.progress(b, three), Pages.progress(b, s))
         assertEquals(Pages.perHour(b, three), Pages.perHour(b, s))
-        assertEquals(three, Pages.noted(b, s))
+        assertEquals(three, PageTrail.of(b, s).reached.map { it.session })
         // And reading goes on where it was.
         assertEquals(140, Pages.progress(b, s + read(-1, 140))!!.currentPage)
         assertEquals(90.0, Pages.readByDay(listOf(b), emptyList(), s).values.sum(), 1e-9)

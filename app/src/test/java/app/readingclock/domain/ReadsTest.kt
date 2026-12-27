@@ -131,6 +131,6 @@ class ReadsTest {
     @Test fun `the session export numbers the reads`() {
         val csv = Export.perSessionCsv(sessions, adjustments, listOf(book), past, listOf(DailyGoal("2026-03-01", 0)), 0, ZoneOffset.UTC)
         // Entry 1 is an adjustment made at time 0; book 2 isn't in the list, so it has no title or number.
-        assertEquals(listOf("read", "1", "3", "1", "2", "2", "3", "3", ""), csv.trim().lines().map { it.substringAfterLast(',') })
+        assertEquals(listOf("read", "1", "3", "1", "2", "2", "3", "3", ""), csv.trim().lines().map { it.split(',')[7] })
     }
 }
