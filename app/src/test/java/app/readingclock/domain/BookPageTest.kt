@@ -145,4 +145,41 @@ class BookPageTest {
         // More than a year away, while the book's own pace has a date.
         page(b, s, speed = 2).let { assertNotNull(it.finish); assertNull(it.usualFinish) }
     }
+
+    @Test fun `where the usual speed would have led by now`() {
+        // 300 words a page at 250 a minute are 50 pages an hour, also for a session without a page.
+        val b = book(words = 90_000)
+        val s = listOf(read(3, 31), read(2), read(1, 91))
+        val usual = page(b, s, speed = 250).graph!!.usualSoFar!!
+        assertEquals(listOf(1.0, 51.0, 101.0, 151.0, 151.0), usual.map { it.page })
+        assertEquals(listOf(s[0].startEpochMs, s[0].endEpochMs, s[1].endEpochMs, s[2].endEpochMs, now), usual.map { it.epochMs })
+        // Time added by hand counts too, and the last page is the end.
+        val more = Adjustment(id = 1, dayKey = today.toString(), bookId = 1, deltaSeconds = 1800, createdEpochMs = now - 1000)
+        assertEquals(176.0, page(b, s, speed = 250, adjustments = listOf(more)).graph!!.usualSoFar!!.last().page, 0.0)
+        assertEquals(301.0, page(b, s, speed = 900).graph!!.usualSoFar!!.last().page, 0.0)
+        // None without a word count, a total or a speed.
+        assertNull(page(book(), s, speed = 250).graph!!.usualSoFar)
+        assertNull(page(b.copy(totalPages = null), s, speed = 250).graph!!.usualSoFar)
+        assertNull(page(b, s).graph!!.usualSoFar)
+    }
+
+    @Test fun `the usual speed passes over skipped pages`() {
+        // Half an hour gets 25 pages on: from page 1 to 20, and six more after the skipped ones.
+        val b = book(words = 90_000).copy(skippedPages = "21-120")
+        val usual = page(b, listOf(read(1, 15, minutes = 30)), speed = 250).graph!!.usualSoFar!!
+        assertEquals(126.0, usual.last().page, 0.0)
+        assertEquals(26.0, usual.last().height, 0.0)
+    }
+
+    @Test fun `one line for the usual speed at a time, and the other when only that can be told`() {
+        val b = book(words = 90_000)
+        val both = page(b, listOf(read(2, 31), read(1, 61), read(0, 91)), speed = 200)
+        assertEquals(UsualLine.entries, both.usualLines)
+        assertEquals(UsualLine.AHEAD, both.usualLine(UsualLine.AHEAD))
+        assertEquals(UsualLine.SO_FAR, both.usualLine(UsualLine.SO_FAR))
+        // Not read lately: no date, but still where the time read would have led.
+        val old = page(b, listOf(read(50, 51), read(49, 101)), speed = 200)
+        assertEquals(UsualLine.SO_FAR, old.usualLine(UsualLine.AHEAD))
+        assertNull(page(book(), listOf(read(1, 61)), speed = 200).usualLine(UsualLine.AHEAD))
+    }
 }

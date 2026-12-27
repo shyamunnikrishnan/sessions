@@ -53,6 +53,7 @@ import app.readingclock.domain.ReadingSpeed
 import app.readingclock.domain.Reads
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
+import app.readingclock.domain.UsualLine
 import app.readingclock.ui.BackButton
 import app.readingclock.ui.BookCover
 import app.readingclock.ui.TextAction
@@ -138,7 +139,7 @@ fun BookScreen(
             if (reading) {
                 Heading(book, page?.progress?.pageText)
                 if (page != null) {
-                    Projected(page, data, usual = details && data.settings.showUsualSpeed, onAddPages = { sheet = BookSheet.NotePage(null, book.id) })
+                    Projected(page, data, usual = if (details && data.settings.showUsualSpeed) page.usualLine(data.settings.usualLine) else null, onAddPages = { sheet = BookSheet.NotePage(null, book.id) })
                     BookDetails(app, book, page, data, details, { details = !details }, onSessions = { sessions = true }) { sheet = BookSheet.Edit(book, toWords = it) }
                 }
             } else {
@@ -189,7 +190,7 @@ private fun Heading(book: Book, pageText: String?) {
 }
 
 @Composable
-private fun Projected(page: BookPage, data: HistoryData, usual: Boolean, onAddPages: () -> Unit) {
+private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onAddPages: () -> Unit) {
     val t = tokens
     val st = data.settings
     val left = page.secondsLeft
@@ -231,7 +232,7 @@ private fun Projected(page: BookPage, data: HistoryData, usual: Boolean, onAddPa
 
 /** [PagesGraph] with its dates and what a screen reader hears. */
 @Composable
-private fun BookGraph(graph: PageGraph, finish: Finish?, usualFinish: Finish?, data: HistoryData, usual: Boolean) {
+private fun BookGraph(graph: PageGraph, finish: Finish?, usualFinish: Finish?, data: HistoryData, usual: UsualLine?) {
     val zone = ZoneId.systemDefault()
     fun dayKey(ms: Long) = DayRules.dayKey(ms, zone, data.settings.resetHour)
     // The finish dates also allow for the time of day.
@@ -249,7 +250,8 @@ private fun BookGraph(graph: PageGraph, finish: Finish?, usualFinish: Finish?, d
             graph.read.first().takeIf { graph.read.size > 1 }?.let { "page ${it.page.roundToInt()} on ${formatLongDay(dayKey(it.epochMs))}" },
             "page ${graph.read.last().page.roundToInt()} today",
             graph.finish?.let { "page ${it.page.roundToInt()} around ${day(it)}" },
-            graph.usualFinish?.takeIf { usual }?.let { "page ${it.page.roundToInt()} around ${day(it)} at your usual speed" },
+            graph.usualSoFar?.takeIf { usual == UsualLine.SO_FAR }?.let { "page ${it.last().page.roundToInt()} today at your usual speed" },
+            graph.usualFinish?.takeIf { usual == UsualLine.AHEAD }?.let { "page ${it.page.roundToInt()} around ${day(it)} at your usual speed" },
         ).joinToString(),
     )
 }

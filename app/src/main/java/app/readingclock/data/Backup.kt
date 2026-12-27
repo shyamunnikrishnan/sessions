@@ -218,6 +218,7 @@ class Backup(
         prefs.setReadingSpeed(s.readingSpeed, s.ownReadingSpeed)
         prefs.setReadingTime(s.timeBasis, s.timeSpan, s.hoursAWeek)
         prefs.setShowUsualSpeed(s.showUsualSpeed)
+        prefs.setUsualLine(s.usualLine)
         prefs.setPaceInWords(s.paceInWords)
         prefs.setActiveBookId(s.activeBookId)
     }

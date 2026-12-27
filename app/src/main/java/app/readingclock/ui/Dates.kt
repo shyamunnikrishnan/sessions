@@ -14,6 +14,8 @@ private val time12 = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val time12Bare = DateTimeFormatter.ofPattern("h:mm", Locale.US)
 private val dayHeader = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val weekday = DateTimeFormatter.ofPattern("EEE d", Locale.US)
+private val weekdayName = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+private val monthShort = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val longDay = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 private val monthDay = DateTimeFormatter.ofPattern("MMMM d", Locale.US)
 private val monthDayYear = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
@@ -48,6 +50,12 @@ fun formatDayHeader(dayKey: String): String = LocalDate.parse(dayKey).format(day
 
 /** "Tue 15" for a day key. */
 fun formatWeekday(dayKey: String): String = LocalDate.parse(dayKey).format(weekday)
+
+/** "Tuesday" for a day key. */
+fun formatWeekdayName(dayKey: String): String = LocalDate.parse(dayKey).format(weekdayName)
+
+/** "Dec" for a day key. */
+fun formatMonthShort(dayKey: String): String = LocalDate.parse(dayKey).format(monthShort)
 
 /** "Dec 15" for a day key. */
 fun formatShortDay(dayKey: String): String = LocalDate.parse(dayKey).format(shortDay)

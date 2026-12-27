@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
@@ -78,6 +80,8 @@ import app.readingclock.ui.TextAction
 import app.readingclock.ui.bookColour
 import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatDayHeader
+import app.readingclock.ui.formatLongDay
+import app.readingclock.ui.formatMonthShort
 import app.readingclock.ui.formatShortDay
 import app.readingclock.ui.formatWeekday
 import app.readingclock.ui.sheets.EditAdjustmentSheet
@@ -343,10 +347,10 @@ internal fun BookTimeRow(book: Book?, seconds: Long, activeDays: Int, status: St
 /**
  * A cover, title and [details], with [trailing] on the right, or below them at large text sizes.
  * Without a [book] it says [name], or "Unassigned", in line with the titles of the rows around it.
- * [mark] shows the colour that stands for the book.
+ * [mark] shows the colour that stands for the book, and [inPlace] stands where its cover would be.
  */
 @Composable
-internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, mark: Boolean = false, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
+internal fun BookRow(book: Book?, details: List<String>, status: String? = null, titleLines: Int = 1, name: String? = null, mark: Boolean = false, inPlace: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
     val t = tokens
     val stacked = LocalDensity.current.fontScale >= 1.3f
     val detail = details.filter { it.isNotBlank() }.joinToString(" · ")
@@ -356,7 +360,7 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
     ) {
         val coverSize = Modifier.width(40.dp)
         if (book == null) {
-            Box(coverSize)
+            Box(coverSize) { inPlace?.invoke() }
         } else {
             BookCover(
                 book.title, book.spineColor, book.coverUrl,
@@ -376,6 +380,25 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
             if (stacked) trailing()
         }
         if (!stacked) trailing()
+    }
+}
+
+/** A day the size of a cover, like a page of a calendar: "Dec" over "23". */
+@Composable
+internal fun DayTile(dayKey: String) {
+    val t = tokens
+    val density = LocalDensity.current
+    // Larger than this, the month no longer fits in the width of a cover.
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+        Column(
+            Modifier.size(width = 40.dp, height = 60.dp).background(t.surfaceElevated, RoundedCornerShape(4.dp))
+                .clearAndSetSemantics { contentDescription = formatLongDay(dayKey) },
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(formatMonthShort(dayKey), style = Type.caption, color = t.inkSecondary, maxLines = 1, softWrap = false)
+            Text(LocalDate.parse(dayKey).dayOfMonth.toString(), style = Type.heading, color = t.inkPrimary, maxLines = 1, softWrap = false)
+        }
     }
 }
 

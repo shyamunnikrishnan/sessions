@@ -63,11 +63,11 @@ import app.readingclock.data.Settings
 import app.readingclock.domain.BookPage
 import app.readingclock.domain.BookSummary
 import app.readingclock.domain.Durations
-import app.readingclock.domain.Finish
 import app.readingclock.domain.PaceCourse
 import app.readingclock.domain.Projection
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
+import app.readingclock.domain.UsualLine
 import app.readingclock.ui.DropMenu
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
@@ -90,6 +90,7 @@ import app.readingclock.ui.sheets.WordCountFact
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private const val DAY_MS = 86_400_000L
@@ -114,11 +115,11 @@ internal fun BookDetails(
     }
     AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Column {
+            page.usualLine(data.settings.usualLine)?.let {
+                UsualSpeed(app, it, page, data)
+                Hairline()
+            }
             if (page.secondsLeft != null) {
-                page.usualFinish?.let {
-                    UsualSpeed(app, it, data)
-                    Hairline()
-                }
                 ReadingTime(app, page, data.settings)
                 Hairline()
                 FinishBy(page.secondsLeft, LocalDate.parse(data.todayKey))
@@ -131,33 +132,48 @@ internal fun BookDetails(
     Spacer(Modifier.height(24.dp))
 }
 
-/** Switches the second line of the graph above on and off, and says what it is. Remembered, for every book. */
+/**
+ * Switches the line for the usual speed in the graph above on and off, and under its name, while it is on,
+ * says which of the two it is: how far the book would be by now, or when it would be finished from here.
+ * Both choices are remembered, for every book.
+ */
 @Composable
-private fun UsualSpeed(app: ReadingClockApp, finish: Finish, data: HistoryData) {
+private fun UsualSpeed(app: ReadingClockApp, line: UsualLine, page: BookPage, data: HistoryData) {
     val on = data.settings.showUsualSpeed
     val below = LocalDensity.current.fontScale >= 1.3f
+    val leads = when (line) {
+        UsualLine.SO_FAR -> "Page ${page.graph!!.usualSoFar!!.last().page.roundToInt()}"
+        UsualLine.AHEAD -> formatShortDay(page.usualFinish!!.day.toString())
+    }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch) { app.appScope.launch { app.prefs.setShowUsualSpeed(it) } }.padding(horizontal = 20.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch) { app.appScope.launch { app.prefs.setShowUsualSpeed(it) } }
+            .padding(horizontal = 20.dp).padding(top = if (on) 10.dp else 4.dp, bottom = if (on) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text("At your usual speed", style = Type.body, color = tokens.inkPrimary)
-            if (on && below) UsualDay(finish)
+            if (on && below) UsualLead(leads)
+            if (on) {
+                val names = page.usualLines.map { if (it == UsualLine.SO_FAR) "So far" else "From today" }
+                val shown = page.usualLines.indexOf(line)
+                if (names.size > 1) QuietMenu(names, shown, "Choose what the line shows") { app.appScope.launch { app.prefs.setUsualLine(page.usualLines[it]) } }
+                else Text(names[shown], style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(bottom = 8.dp))
+            }
         }
-        if (on && !below) UsualDay(finish)
+        if (on && !below) UsualLead(leads)
         Box(Modifier.padding(start = 12.dp)) { RowSwitch(on) }
     }
 }
 
-/** The day the thin line of the graph leads to, after a piece of that line. */
+/** Where the thin line of the graph [leads], after a piece of that line. */
 @Composable
-private fun UsualDay(finish: Finish) {
+private fun UsualLead(leads: String) {
     val grey = tokens.inkSecondary
     Row(verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(width = 18.dp, height = 2.dp)) {
             drawLine(grey, Offset(0f, center.y), Offset(size.width, center.y), 1.5.dp.toPx(), StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx())))
         }
-        Text(formatShortDay(finish.day.toString()), style = Type.captionMedium, color = grey, modifier = Modifier.padding(start = 8.dp))
+        Text(leads, style = Type.captionMedium, color = grey, modifier = Modifier.padding(start = 8.dp))
     }
 }
 

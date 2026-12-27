@@ -61,7 +61,9 @@ import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.formatLongDay
 import app.readingclock.ui.formatShortDay
+import app.readingclock.ui.formatWeekdayName
 import app.readingclock.ui.history.BookRow
+import app.readingclock.ui.history.DayTile
 import app.readingclock.ui.history.BookTimeRow
 import app.readingclock.ui.history.HistoryData
 import app.readingclock.ui.history.Metric
@@ -275,7 +277,13 @@ private fun LazyListScope.statsItems(
                 }
             }
         }
-        s.longestDay?.let { add { BookRow(null, listOf("Longest day"), name = day(it.dayKey)) { Caption(Durations.short(it.seconds)) } } }
+        s.longestDay?.let {
+            add {
+                BookRow(null, listOf(formatWeekdayName(it.dayKey), if (s.year == null) it.dayKey.take(4) else ""), name = "Longest day", inPlace = { DayTile(it.dayKey) }) {
+                    Caption(Durations.short(it.seconds))
+                }
+            }
+        }
     }
     section(if (s.longestBook != null) "Longest and shortest" else "Longest", lengths) { it() }
 

@@ -18,6 +18,8 @@ data class PageGraph(
     val finish: GraphPoint?,
     /** The same at the user's usual speed ([BookPage.usualFinish]). */
     val usualFinish: GraphPoint?,
+    /** Where the same reading time would have led at the user's usual speed, from the start of the read to now. Null when that can't be told. */
+    val usualSoFar: List<GraphPoint>?,
     /** The page read towards: the last one, or where the read ends. */
     val totalPages: Int?,
     /** Where the read starts, if not at the beginning. */
@@ -26,6 +28,9 @@ data class PageGraph(
     val bottom: Double = 0.0,
     val top: Double? = null,
 )
+
+/** The line for the usual speed in a book's graph: through the time already read, or from today on. */
+enum class UsualLine { SO_FAR, AHEAD }
 
 /** Why there is time left but no finish date. */
 enum class NoDate { NOT_STARTED, NOT_RECENT, FAR_OFF }
@@ -59,6 +64,12 @@ data class BookPage(
     /** What the current read has come to; null when no time is on it. */
     val soFar: BookSummary?,
 ) {
+    /** The lines for the usual speed there are to choose from. */
+    val usualLines: List<UsualLine> = UsualLine.entries.filter { if (it == UsualLine.SO_FAR) graph?.usualSoFar != null else usualFinish != null }
+
+    /** The one to show: the one chosen, or the other when only that can be told. */
+    fun usualLine(chosen: UsualLine): UsualLine? = chosen.takeIf { it in usualLines } ?: usualLines.firstOrNull()
+
     companion object {
         private const val DAY_MS = 86_400_000.0
 
@@ -117,7 +128,7 @@ data class BookPage(
                 },
                 basis = basis,
                 weekSeconds = daily?.weekSeconds,
-                graph = graph(book, progress, own, ownAdjustments, finish, usualFinish, nowEpochMs),
+                graph = graph(book, progress, own, ownAdjustments, finish, usualFinish, speed, nowEpochMs),
                 pace = Pages.paceCourse(book, own),
                 wordsAPage = wordsAPage,
                 usualSpeed = speed,
@@ -148,7 +159,7 @@ data class BookPage(
             return seconds.toLong().takeIf { it > 0 }
         }
 
-        private fun graph(book: Book, progress: PageProgress?, own: List<Session>, adjustments: List<Adjustment>, finish: Finish?, usualFinish: Finish?, now: Long): PageGraph? {
+        private fun graph(book: Book, progress: PageProgress?, own: List<Session>, adjustments: List<Adjustment>, finish: Finish?, usualFinish: Finish?, speed: Int?, now: Long): PageGraph? {
             val closed = own.filter { it.endEpochMs != null }.sortedBy { it.startEpochMs }
             // Level while something is read again.
             val noted = PageTrail.of(book, closed).reached
@@ -165,9 +176,29 @@ data class BookPage(
             val end = point(finish)
             if (read.size < 2 && end == null) return null
             return PageGraph(
-                read, end, point(usualFinish), total, StartPage.known(book),
+                read, end, point(usualFinish), usualSoFar(book, toRead, own, adjustments, begun, start, total, speed, now), total, StartPage.known(book),
                 bottom = StartPage.known(book)?.let { toRead.place(it).toDouble() } ?: 0.0, top = total?.let { toRead.place(it).toDouble() },
             )
+        }
+
+        /** All time on the book counts, also without a page noted: nothing here needs one. It ends at the last page to read. */
+        private fun usualSoFar(
+            book: Book, toRead: PagesToRead, own: List<Session>, adjustments: List<Adjustment>, begun: Long?, start: Int, total: Int?, speed: Int?, now: Long,
+        ): List<GraphPoint>? {
+            val wordsAPage = WordCount.aPage(book)
+            if (begun == null || total == null || speed == null || wordsAPage == null) return null
+            val perSecond = speed / 60.0 / wordsAPage
+            val from = toRead.place(start).toDouble()
+            val end = toRead.place(total).toDouble().coerceAtLeast(from)
+            val last = maxOf(begun, now)
+            fun at(ms: Long, seconds: Long) = (from + seconds * perSecond).coerceIn(from, end).let { GraphPoint(ms.coerceIn(begun, last), toRead.pageAt(it.toInt()).toDouble(), it) }
+            val times = own.map { (it.endEpochMs ?: now) to History.sessionSeconds(it, now) } + adjustments.map { it.createdEpochMs to it.deltaSeconds }
+            var seconds = 0L
+            val points = times.sortedBy { it.first }.map { (ms, more) ->
+                seconds += more
+                at(ms, seconds)
+            }
+            return listOf(at(begun, 0)) + points + at(last, seconds)
         }
     }
 }

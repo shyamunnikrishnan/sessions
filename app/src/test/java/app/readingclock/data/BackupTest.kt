@@ -4,6 +4,7 @@ import app.readingclock.domain.AccentSource
 import app.readingclock.domain.PaceFrom
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
+import app.readingclock.domain.UsualLine
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -32,7 +33,7 @@ class BackupTest {
             accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
             quietWhileReading = true,
             paceFrom = PaceFrom.LAST_200, readingSpeed = 260, ownReadingSpeed = true,
-            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, hoursAWeek = 9, showUsualSpeed = true, paceInWords = true,
+            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, hoursAWeek = 9, showUsualSpeed = true, usualLine = UsualLine.SO_FAR, paceInWords = true,
         ),
         books = listOf(
             Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de", 400_000, endPage = 740, skippedPages = "120-164,200-210", wordsOfPart = true),
@@ -140,7 +141,7 @@ class BackupTest {
                 withoutFrom()
                 withoutWords()
                 withoutRanges()
-                getJSONObject("settings").apply { listOf("pace_from", "reading_speed", "own_reading_speed", "time_basis", "time_span", "hours_a_week", "show_usual_speed", "pace_in_words").forEach(::remove) }
+                getJSONObject("settings").apply { listOf("pace_from", "reading_speed", "own_reading_speed", "time_basis", "time_span", "hours_a_week", "show_usual_speed", "usual_line", "pace_in_words").forEach(::remove) }
             },
         )
         val d = Settings()
@@ -151,7 +152,7 @@ class BackupTest {
                 reads = data.reads.map { it.copy(endPage = null, skippedPages = null) },
                 settings = data.settings.copy(
                     paceFrom = d.paceFrom, readingSpeed = null, ownReadingSpeed = false,
-                    timeBasis = d.timeBasis, timeSpan = d.timeSpan, hoursAWeek = null, showUsualSpeed = false, paceInWords = false,
+                    timeBasis = d.timeBasis, timeSpan = d.timeSpan, hoursAWeek = null, showUsualSpeed = false, usualLine = UsualLine.AHEAD, paceInWords = false,
                 ),
             ),
             old,

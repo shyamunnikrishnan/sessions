@@ -6,6 +6,7 @@ import app.readingclock.domain.ReadingSpeed
 import app.readingclock.domain.Rgb
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
+import app.readingclock.domain.UsualLine
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -98,6 +99,7 @@ object BackupFormat {
                 .put("own_reading_speed", data.settings.ownReadingSpeed)
                 .put("time_basis", data.settings.timeBasis.name)
                 .put("show_usual_speed", data.settings.showUsualSpeed)
+                .put("usual_line", data.settings.usualLine.name)
                 .put("pace_in_words", data.settings.paceInWords)
                 .put("time_span", data.settings.timeSpan.name)
                 .putNullable("hours_a_week", data.settings.hoursAWeek),
@@ -286,6 +288,7 @@ object BackupFormat {
             ownReadingSpeed = !s.isNull("own_reading_speed") && s.getBoolean("own_reading_speed"),
             timeBasis = named(s.textOrNull("time_basis"), TimeBasis.BOOK),
             showUsualSpeed = !s.isNull("show_usual_speed") && s.getBoolean("show_usual_speed"),
+            usualLine = named(s.textOrNull("usual_line"), UsualLine.AHEAD),
             paceInWords = !s.isNull("pace_in_words") && s.getBoolean("pace_in_words"),
             timeSpan = named(s.textOrNull("time_span"), TimeSpan.FOUR_WEEKS),
             hoursAWeek = s.intOrNull("hours_a_week")?.takeIf { it in Settings.HOURS_A_WEEK },

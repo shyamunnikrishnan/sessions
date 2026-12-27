@@ -17,6 +17,7 @@ import app.readingclock.domain.PaceFrom
 import app.readingclock.domain.QuietRecord
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
+import app.readingclock.domain.UsualLine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -86,6 +87,8 @@ data class Settings(
     val hoursAWeek: Int? = null,
     /** Show in a book's graph where the usual speed leads. */
     val showUsualSpeed: Boolean = false,
+    /** Which of the two lines that is. */
+    val usualLine: UsualLine = UsualLine.AHEAD,
     /** Pace through a book in words a minute, where its words are known, rather than pages an hour. */
     val paceInWords: Boolean = false,
 ) {
@@ -168,6 +171,7 @@ class AppPrefs(private val context: Context) {
         val timeSpan = stringPreferencesKey("time_span")
         val hoursAWeek = intPreferencesKey("hours_a_week")
         val showUsualSpeed = booleanPreferencesKey("show_usual_speed")
+        val usualLine = stringPreferencesKey("usual_line")
         val paceInWords = booleanPreferencesKey("pace_in_words")
         val pagesHintClosedDay = stringPreferencesKey("pages_hint_closed_day")
         val speedTold = booleanPreferencesKey("speed_told")
@@ -205,6 +209,7 @@ class AppPrefs(private val context: Context) {
         it[Keys.ownReadingSpeed] = own
     }
     suspend fun setShowUsualSpeed(on: Boolean) = edit { it[Keys.showUsualSpeed] = on }
+    suspend fun setUsualLine(line: UsualLine) = edit { it[Keys.usualLine] = line.name }
     suspend fun setPaceInWords(on: Boolean) = edit { it[Keys.paceInWords] = on }
     suspend fun setReadingTime(basis: TimeBasis, span: TimeSpan, hoursAWeek: Int?) = edit {
         it[Keys.timeBasis] = basis.name
@@ -351,6 +356,7 @@ class AppPrefs(private val context: Context) {
         timeSpan = named(this[Keys.timeSpan], TimeSpan.FOUR_WEEKS),
         hoursAWeek = this[Keys.hoursAWeek],
         showUsualSpeed = this[Keys.showUsualSpeed] ?: false,
+        usualLine = named(this[Keys.usualLine], UsualLine.AHEAD),
         paceInWords = this[Keys.paceInWords] ?: false,
     )
 }
