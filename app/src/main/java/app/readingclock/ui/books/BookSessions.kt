@@ -66,7 +66,10 @@ internal fun BookSessions(app: ReadingClockApp, book: Book, readId: Long?, readL
                 BackButton(onBack)
                 Column(Modifier.weight(1f).padding(top = 11.dp)) {
                     Text("Sessions", style = Type.title, color = t.inkPrimary, modifier = Modifier.semantics { heading() })
-                    Text(book.title, style = Type.bookTitle, color = t.inkSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        book.title, style = Type.bookTitle, color = t.inkSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    )
                     Text(listOfNotNull(readLabel, BookLog.counted(entries)).joinToString(" · "), style = Type.caption, color = t.inkSecondary)
                 }
             }

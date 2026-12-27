@@ -172,13 +172,16 @@ fun AddBookSheet(
         )
         when (mode) {
             AddMode.SEARCH -> {
+                val focus = remember { FocusRequester() }
+                // Not on the way back to results already found: the keyboard would cover them.
+                LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Title, author or ISBN", style = Type.body) },
                     singleLine = true,
                     textStyle = Type.body,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
                 status?.let {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

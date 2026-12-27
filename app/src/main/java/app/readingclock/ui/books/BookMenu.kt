@@ -107,8 +107,8 @@ internal fun BookSheets(
             val ask = book?.let { Finishing.toAsk(it, sessions) }
             val finish: (Book, PageRange?, List<SessionPages>) -> Unit = { b, range, pages ->
                 app.clockChange { finishBook(b.id, range, pages) }
-                // The summary has the Goodreads link; a read without any time has no summary.
-                if (summariesOf(b, finishing = true).any { it.number == it.of }) onOpen(BookSheet.Summary(b.id, justFinished = true))
+                // The summary has the Goodreads link; a read without any time has no summary, and the book's page shows it itself.
+                if (!onPage && summariesOf(b, finishing = true).any { it.number == it.of }) onOpen(BookSheet.Summary(b.id, justFinished = true))
                 else {
                     close()
                     showLinkMessage("Finished ${b.title}", "Update Goodreads", GoodreadsLinks.book(b.title, b.author, b.isbn))

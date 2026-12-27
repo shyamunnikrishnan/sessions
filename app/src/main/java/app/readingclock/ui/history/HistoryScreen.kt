@@ -199,7 +199,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
                 val c = data.consistency
                 // With goals switched off there are no goal days, so no line.
                 val line = if (c.goalDays == 0) null else {
-                    (if (c.goalDays == c.windowDays) "${c.metDays} of last ${c.windowDays} days met" else "${c.metDays} of ${c.goalDays} recent goal days met") +
+                    (if (c.goalDays == c.windowDays) "${c.metDays} of ${c.windowDays} days met" else "${c.metDays} of ${c.goalDays} goal days met") +
                         if (c.currentStreak == 0) "" else " · ${c.currentStreak}-day streak"
                 }
                 StatsLink(line) { onStats(true) }
@@ -432,11 +432,11 @@ private fun Summary(goalsMet: Int, goalDays: Int, daysRead: Int, days: Int, tota
         } else {
             Metric("Days read", if (days > 0) "$daysRead of $days" else "0", Modifier.weight(1f))
         }
-        Metric("Total read", Durations.short(total), Modifier.weight(1f))
+        Metric("Time read", Durations.short(total), Modifier.weight(1f))
     }
     MetricRow {
-        Metric("Daily avg", Durations.short(average), Modifier.weight(1f))
-        Metric("Best day", Durations.short(best), Modifier.weight(1f))
+        Metric("Average day", Durations.short(average), Modifier.weight(1f))
+        Metric("Longest day", Durations.short(best), Modifier.weight(1f))
     }
 }
 

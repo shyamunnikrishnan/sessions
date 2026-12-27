@@ -218,6 +218,7 @@ private fun AppScaffold(app: ReadingClockApp, rolodexPending: Boolean, onRolodex
             BookSheets(
                 app, open, BookTables(data.books, data.reads, data.sessions, data.adjustments, data.settings.resetHour, data.now),
                 { finishing = it }, showMessage, showLinkMessage, openLink, offerFinish,
+                onPage = open is BookSheet.Finish && open.bookId == book,
             )
         }
     }

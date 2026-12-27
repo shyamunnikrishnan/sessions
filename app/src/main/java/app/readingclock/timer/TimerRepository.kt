@@ -142,7 +142,7 @@ class TimerRepository(
     }
 
     /** Sets the book for the running session and for sessions started from now on. */
-    suspend fun setActiveBook(bookId: Long?) = mutex.withLock {
+    suspend fun setActiveBook(bookId: Long) = mutex.withLock {
         prefs.setActiveBookId(bookId)
         db.sessions().active()?.let { db.sessions().update(it.copy(bookId = bookId, readId = null)) }
     }

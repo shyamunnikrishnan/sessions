@@ -194,16 +194,24 @@ private fun BookChip(book: Book?, label: String, on: Boolean, onClick: () -> Uni
     }
 }
 
+/** [onDelete] deletes at the second tap; with a [deleteLabel] of its own it is something harmless, done at the first. */
 @Composable
 fun SheetButtons(
     onDelete: (() -> Unit)?,
     saveLabel: String,
     saveEnabled: Boolean = true,
-    deleteLabel: String = "Delete",
+    deleteLabel: String? = null,
     onSave: () -> Unit,
 ) {
+    var asked by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { if (onDelete != null) TextAction(deleteLabel, onDelete, Modifier.flushStart()) }
+        Box(Modifier.weight(1f)) {
+            if (onDelete != null) TextAction(
+                deleteLabel ?: if (asked) "Tap again to delete" else "Delete",
+                { if (deleteLabel != null || asked) onDelete() else asked = true },
+                Modifier.flushStart(),
+            )
+        }
         Button(onClick = onSave, enabled = saveEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(saveLabel, style = Type.bodyMedium)
         }

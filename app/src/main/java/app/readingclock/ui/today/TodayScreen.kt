@@ -216,7 +216,7 @@ fun TodayScreen(
                     seconds = totals[book.id] ?: 0,
                     progress = pages[book.id]?.shownAfter(readSeconds, minSeconds)?.text,
                     hintBelow = hint,
-                    onClick = { app.clockChange { setActiveBook(if (active) null else book.id) } },
+                    onClick = { app.clockChange { setActiveBook(book.id) } },
                     onProgress = { onBook(book.id) },
                     onActions = { sheet = TodaySheet.OfBook(BookSheet.Actions(book)) },
                 )
@@ -339,7 +339,7 @@ private fun DrawScope.dotAfter(title: TextLayoutResult, color: Color) {
  * One book in the Rolodex list: small cover, title with the time read at the end of its line, author,
  * and the page reached when known, with the way to the book's page at its end. At large text sizes the
  * time goes last. The active book has a dot after its title.
- * Tap makes it the active book (tap again to clear); the ⋮ button or a long-press opens finish, edit
+ * Tap makes it the active book, and changes nothing when it already is; the ⋮ button or a long-press opens finish, edit
  * and archive.
  */
 @OptIn(ExperimentalFoundationApi::class)

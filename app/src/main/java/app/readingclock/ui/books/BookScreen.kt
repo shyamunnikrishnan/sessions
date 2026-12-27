@@ -106,6 +106,8 @@ fun BookScreen(
         return
     }
     val reading = book.status == BookStatus.READING
+    // Once finished, the page opens on the read that just ended, not on one picked before it.
+    LaunchedEffect(reading) { if (reading) pickedRead = null }
     val reads = remember(data) { if (reading) emptyList() else data.summaries(bookId) }
     val read = reads.firstOrNull { it.number == pickedRead } ?: reads.lastOrNull()
 
