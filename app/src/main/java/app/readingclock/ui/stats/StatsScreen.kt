@@ -68,6 +68,7 @@ import app.readingclock.ui.history.BookTimeRow
 import app.readingclock.ui.history.HistoryData
 import app.readingclock.ui.history.Metric
 import app.readingclock.ui.history.MetricRow
+import app.readingclock.ui.history.NumberTile
 import app.readingclock.ui.history.Pager
 import app.readingclock.ui.history.QuietLine
 import app.readingclock.ui.history.ReportView
@@ -247,7 +248,7 @@ private fun LazyListScope.statsItems(
             is Milestone.Finished -> BookRow(m.finish.book, listOf(if (m.first) "First book finished" else if (s.soFar || s.year == null) "Latest book finished" else "Last book finished"), titleLines = 2) {
                 Caption(day(m.dayKey))
             }
-            is Milestone.Hours -> BookRow(null, emptyList(), name = "${number(m.hours)} hours read") { Caption(day(m.dayKey)) }
+            is Milestone.Hours -> BookRow(null, emptyList(), name = "Hours read", inPlace = { NumberTile(number(m.hours)) }) { Caption(day(m.dayKey)) }
         }
     }
 

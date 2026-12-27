@@ -115,8 +115,12 @@ internal fun BookDetails(
     }
     AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Column {
-            page.usualLine(data.settings.usualLine)?.let {
-                UsualSpeed(app, it, page, data)
+            val usual = page.usualLine(data.settings.usualLine)
+            if (usual != null) {
+                UsualSpeed(app, usual, page, data)
+                Hairline()
+            } else if (page.needsWords) {
+                LinkRow("At your usual speed", value = "Add a word count") { onEdit(true) }
                 Hairline()
             }
             if (page.secondsLeft != null) {

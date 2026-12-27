@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Adjustment
@@ -385,20 +388,31 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
 
 /** A day the size of a cover, like a page of a calendar: "Dec" over "23". */
 @Composable
-internal fun DayTile(dayKey: String) {
-    val t = tokens
+internal fun DayTile(dayKey: String) = Tile(Modifier.clearAndSetSemantics { contentDescription = formatLongDay(dayKey) }) {
+    Text(formatMonthShort(dayKey), style = Type.caption, color = tokens.inkSecondary, maxLines = 1, softWrap = false)
+    Text(LocalDate.parse(dayKey).dayOfMonth.toString(), style = Type.heading, color = tokens.inkPrimary, maxLines = 1, softWrap = false)
+}
+
+/** A [number] the size of a cover. A long one gets smaller to fit. */
+@Composable
+internal fun NumberTile(number: String) = Tile {
+    Text(
+        number, style = Type.heading, color = tokens.inkPrimary, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 3.dp),
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = Type.heading.fontSize),
+    )
+}
+
+@Composable
+private fun Tile(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     // Larger than this, the month no longer fits in the width of a cover.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
         Column(
-            Modifier.size(width = 40.dp, height = 60.dp).background(t.surfaceElevated, RoundedCornerShape(4.dp))
-                .clearAndSetSemantics { contentDescription = formatLongDay(dayKey) },
+            modifier.size(width = 40.dp, height = 60.dp).background(tokens.surfaceElevated, RoundedCornerShape(4.dp)),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(formatMonthShort(dayKey), style = Type.caption, color = t.inkSecondary, maxLines = 1, softWrap = false)
-            Text(LocalDate.parse(dayKey).dayOfMonth.toString(), style = Type.heading, color = t.inkPrimary, maxLines = 1, softWrap = false)
-        }
+            content = content,
+        )
     }
 }
 

@@ -63,6 +63,8 @@ data class BookPage(
     val usualSpeed: Int?,
     /** What the current read has come to; null when no time is on it. */
     val soFar: BookSummary?,
+    /** A word count is all that is missing for a line at the usual speed. */
+    val needsWords: Boolean,
 ) {
     /** The lines for the usual speed there are to choose from. */
     val usualLines: List<UsualLine> = UsualLine.entries.filter { if (it == UsualLine.SO_FAR) graph?.usualSoFar != null else usualFinish != null }
@@ -113,6 +115,8 @@ data class BookPage(
             val usualLeft = if (progress?.secondsLeft == null || progress.totalPages == null || wordsAPage == null || speed == null) null
             else (PagesToRead.of(book).between(progress.currentPage, progress.totalPages) * wordsAPage / speed * 60).toLong()
             val usualFinish = finish(usualLeft)
+            fun graph(book: Book) = graph(book, progress, own, ownAdjustments, finish, usualFinish, speed, nowEpochMs)
+            val graph = graph(book)
             val started = own.isNotEmpty() || ownAdjustments.isNotEmpty()
             return BookPage(
                 progress = progress,
@@ -128,11 +132,13 @@ data class BookPage(
                 },
                 basis = basis,
                 weekSeconds = daily?.weekSeconds,
-                graph = graph(book, progress, own, ownAdjustments, finish, usualFinish, speed, nowEpochMs),
+                graph = graph,
                 pace = Pages.paceCourse(book, own),
                 wordsAPage = wordsAPage,
                 usualSpeed = speed,
                 soFar = BookSummary.of(book, own, ownAdjustments, zone, settings.resetHour, nowEpochMs),
+                // Any count will do to find out: whether there is a line doesn't depend on the number.
+                needsWords = speed != null && WordCount.known(book) == null && graph(book.copy(wordCount = 1))?.usualSoFar != null,
             )
         }
 

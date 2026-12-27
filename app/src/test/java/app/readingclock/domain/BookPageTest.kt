@@ -6,6 +6,7 @@ import app.readingclock.data.BookStatus
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -161,6 +162,19 @@ class BookPageTest {
         assertNull(page(book(), s, speed = 250).graph!!.usualSoFar)
         assertNull(page(b.copy(totalPages = null), s, speed = 250).graph!!.usualSoFar)
         assertNull(page(b, s).graph!!.usualSoFar)
+    }
+
+    @Test fun `a word count is asked for only when it would bring the usual speed`() {
+        val s = listOf(read(2, 31), read(1, 61))
+        assertTrue(page(book(), s, speed = 200).needsWords)
+        // Read only in part, with the last page to read known.
+        assertTrue(page(book(start = 20), s, speed = 200).needsWords)
+        assertFalse(page(book(words = 90_000), s, speed = 200).needsWords)
+        // Something else is missing: a speed, the total pages, a page noted, or any reading.
+        assertFalse(page(book(), s).needsWords)
+        assertFalse(page(book(total = null), s, speed = 200).needsWords)
+        assertFalse(page(book(), listOf(read(1)), speed = 200).needsWords)
+        assertFalse(page(book(), emptyList(), speed = 200).needsWords)
     }
 
     @Test fun `the usual speed passes over skipped pages`() {
