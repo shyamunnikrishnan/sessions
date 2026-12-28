@@ -40,6 +40,7 @@ import app.readingclock.ui.formatShortDay
 import app.readingclock.ui.share.ShareButton
 import app.readingclock.ui.share.SharePicture
 import app.readingclock.ui.share.ShareSheet
+import app.readingclock.ui.ofDays
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import app.readingclock.ui.monthYear
@@ -113,7 +114,7 @@ internal fun ReportView(
 @Composable
 private fun Facts(report: Report) {
     val facts = buildList<@Composable () -> Unit> {
-        if (report.goalsMet > 0) add { Fact("Goals met", "${report.goalsMet} of ${report.goalDays}") }
+        if (report.goalsMet > 0) add { Fact("Goal met", ofDays(report.goalsMet, report.goalDays)) }
         add { Fact("Days read", "${report.daysRead}") }
         if (report.sessions > 0) add { Fact("Sessions", "${report.sessions}") }
         report.longestDay?.let { add { Fact("Longest day", "${formatShortDay(it.dayKey)} · ${Durations.short(it.seconds)}") } }

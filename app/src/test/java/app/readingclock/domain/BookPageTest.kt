@@ -177,6 +177,20 @@ class BookPageTest {
         assertFalse(page(book(), emptyList(), speed = 200).needsWords)
     }
 
+    @Test fun `a new book asks for pages until there is something to go by`() {
+        assertTrue(page(book(), emptyList()).asksForPages)
+        assertTrue(page(book(total = null), emptyList()).asksForPages)
+        // The page it was begun at will do, and so will an estimate from other reading.
+        assertFalse(page(book(start = 40), emptyList()).asksForPages)
+        assertFalse(page(book(words = 90_000), emptyList(), speed = 200).asksForPages)
+        // Timed, but no page noted: as before, with or without an estimate.
+        assertTrue(page(book(), listOf(read(1))).asksForPages)
+        assertTrue(page(book(words = 90_000), listOf(read(1)), speed = 200).asksForPages)
+        // Under way, or at the end.
+        assertFalse(page(book(), listOf(read(2, 31), read(1, 61))).asksForPages)
+        assertFalse(page(book(), listOf(read(2, 31), read(1, 301))).asksForPages)
+    }
+
     @Test fun `the usual speed passes over skipped pages`() {
         // Half an hour gets 25 pages on: from page 1 to 20, and six more after the skipped ones.
         val b = book(words = 90_000).copy(skippedPages = "21-120")

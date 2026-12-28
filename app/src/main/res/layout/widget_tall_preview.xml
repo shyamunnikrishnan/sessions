@@ -1,14 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget picker preview: the fresh-day dial. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Widget picker preview: the fresh-day dial over the book and the controls. Small: a picker may give it less than the widget gets. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_preview_background">
+    android:background="@drawable/widget_preview_background"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:text="@string/widget_paused"
+        android:textColor="@color/ink_secondary"
+        android:textSize="13dp" />
 
     <FrameLayout
-        android:layout_width="144dp"
-        android:layout_height="144dp"
-        android:layout_gravity="center"
+        android:layout_width="112dp"
+        android:layout_height="112dp"
         android:background="@drawable/widget_preview_ring">
 
         <TextView
@@ -18,15 +27,67 @@
             android:fontFamily="sans-serif"
             android:text="2:00:00"
             android:textColor="@color/ink_primary"
-            android:textSize="26sp"
+            android:textSize="20dp"
             android:textStyle="bold" />
     </FrameLayout>
 
-    <TextView
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_margin="14dp"
-        android:text="@string/widget_paused"
-        android:textColor="@color/ink_secondary"
-        android:textSize="13sp" />
-</FrameLayout>
+        android:layout_marginVertical="14dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_book_add"
+            android:tint="@color/ink_secondary" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_choose_book"
+            android:textColor="@color/ink_secondary"
+            android:textSize="13dp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:background="@drawable/widget_preview_pill"
+            android:gravity="center"
+            android:text="−30s"
+            android:textColor="@color/ink_secondary"
+            android:textSize="13dp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/widget_preview_button"
+            android:contentDescription="@null"
+            android:padding="12dp"
+            android:src="@drawable/ic_widget_play"
+            android:tint="@color/on_accent" />
+
+        <TextView
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:background="@drawable/widget_preview_pill"
+            android:gravity="center"
+            android:text="+30s"
+            android:textColor="@color/ink_secondary"
+            android:textSize="13dp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

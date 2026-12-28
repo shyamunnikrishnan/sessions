@@ -7,6 +7,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Covers the user picks from their photos. Each is cropped to the 2:3 book shape, scaled to
@@ -30,9 +31,16 @@ object LocalCovers {
         val cropped = Bitmap.createBitmap(full, (full.width - targetW) / 2, (full.height - targetH) / 2, targetW, targetH)
         val scaled = Bitmap.createScaledBitmap(cropped, HEIGHT * 2 / 3, HEIGHT, true)
         val dir = File(context.filesDir, DIR).apply { mkdirs() }
-        dir.listFiles { f -> f.name.startsWith("book_${bookId}_") }?.forEach { it.delete() }
+        val old = dir.listFiles { f -> f.name.startsWith("book_${bookId}_") }.orEmpty()
         val file = File(dir, "book_${bookId}_${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        // The old cover goes only once the new one is there: on a full phone it stays.
+        try {
+            if (!file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }) throw IOException("Couldn't save the cover")
+        } catch (e: IOException) {
+            file.delete()
+            throw e
+        }
+        old.filter { it != file }.forEach { it.delete() }
         Uri.fromFile(file).toString()
     }
 

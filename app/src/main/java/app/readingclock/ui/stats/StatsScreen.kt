@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
+import app.readingclock.ReadingClockApp
 import app.readingclock.domain.BookFinish
 import app.readingclock.domain.Durations
 import app.readingclock.domain.History
@@ -79,6 +80,7 @@ import app.readingclock.ui.share.ShareButton
 import app.readingclock.ui.share.SharePicture
 import app.readingclock.ui.share.ShareSheet
 import app.readingclock.ui.sheets.SummarySheet
+import app.readingclock.ui.ofDays
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.time.DayOfWeek
@@ -100,7 +102,7 @@ private val YEARS_HEIGHT = 336.dp
  * nothing to say are left out, so a year with little reading is a short page. Opened from History.
  */
 @Composable
-internal fun StatsScreen(data: HistoryData, onBack: () -> Unit, showMessage: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun StatsScreen(app: ReadingClockApp, data: HistoryData, onBack: () -> Unit, showMessage: (String) -> Unit, modifier: Modifier = Modifier) {
     val t = tokens
     var allTime by rememberSaveable { mutableStateOf(false) }
     /** Null for this year, also after New Year. */
@@ -171,7 +173,11 @@ internal fun StatsScreen(data: HistoryData, onBack: () -> Unit, showMessage: (St
     }
     openFinish?.let { finish ->
         val reads = remember(data, finish) { data.summaries(finish.book.id) }
-        if (reads.isNotEmpty()) SummarySheet(finish.book, reads, onGoodreads = null, open = finish.number, onDismiss = { openFinish = null })
+        // [finish] has the book as it stood in that read; the days it can have ended on depend on the later ones too.
+        if (reads.isNotEmpty()) SummarySheet(
+            app, finish.book, reads, finishDays = { readId -> data.booksById[finish.book.id]?.let { data.finishDays(it, readId) } },
+            onGoodreads = null, open = finish.number, onDismiss = { openFinish = null },
+        )
     }
     sharing?.let { ShareSheet(it) { sharing = null } }
 }
@@ -236,7 +242,7 @@ private fun LazyListScope.statsItems(
         s.averageMonthSeconds?.let { "Average month" to Durations.short(it) },
         s.averageWeekSeconds?.let { "Average week" to Durations.short(it) },
         if (s.sessions > 0) "Sessions" to number(s.sessions) else null,
-        if (s.goalsMet > 0) "Goals met" to "${number(s.goalsMet)} of ${number(s.goalDays)}" else null,
+        if (s.goalsMet > 0) "Goal met" to ofDays(s.goalsMet, s.goalDays) else null,
         s.speed?.let { "Reading speed" to "${number(it.wordsPerMinute)} words a minute" },
     )
 

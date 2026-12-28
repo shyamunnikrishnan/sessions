@@ -16,8 +16,8 @@ data class BookRead(val number: Int, val readId: Long?, val book: Book) {
     val label: String get() = Reads.label(number)
 }
 
-/** [of] is how many times the book has been read, or is being read. */
-data class ReadSummary(val number: Int, val of: Int, val summary: BookSummary) {
+/** [of] is how many times the book has been read, or is being read. [readId] as in [BookRead]. */
+data class ReadSummary(val number: Int, val of: Int, val summary: BookSummary, val readId: Long? = null) {
     val label: String get() = Reads.label(number)
 }
 
@@ -52,7 +52,7 @@ object Reads {
         val reads = of(book, past)
         return reads.filter { it.readId != null || withLatest }.mapNotNull { r ->
             BookSummary.of(r.book, sessions, adjustments, zone, resetHour, nowEpochMs, r.readId)
-                ?.let { ReadSummary(r.number, reads.size, it) }
+                ?.let { ReadSummary(r.number, reads.size, it, r.readId) }
         }
     }
 

@@ -16,6 +16,7 @@ import app.readingclock.domain.BookFinish
 import app.readingclock.domain.Consistency
 import app.readingclock.domain.DayLines
 import app.readingclock.domain.DayRules
+import app.readingclock.domain.FinishDay
 import app.readingclock.domain.GoalDays
 import app.readingclock.domain.History
 import app.readingclock.domain.Pages
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
@@ -93,6 +95,10 @@ internal class HistoryData(
     fun summaries(bookId: Long): List<ReadSummary> = booksById[bookId]?.let {
         Reads.summaries(it, reads, sessions, adjustments, zone, settings.resetHour, now)
     }.orEmpty()
+
+    /** The days a finished read can be said to have ended on; null when it isn't finished. */
+    fun finishDays(book: Book, readId: Long?): ClosedRange<LocalDate>? =
+        FinishDay.range(book, readId, reads, sessions, adjustments, todayKey, zone, settings.resetHour)
 
     /** Over all time, whatever is shown. */
     val workedOutSpeed: WorkedOutSpeed? by lazy { ReadingSpeed.workedOut(books, reads, sessions, adjustments) }

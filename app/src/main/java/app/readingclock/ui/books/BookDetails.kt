@@ -22,15 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +61,7 @@ import app.readingclock.domain.Projection
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
 import app.readingclock.domain.UsualLine
+import app.readingclock.ui.DayPicker
 import app.readingclock.ui.DropMenu
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
@@ -92,8 +86,6 @@ import app.readingclock.ui.theme.tokens
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-
-private const val DAY_MS = 86_400_000L
 
 /**
  * Under a book's graph, and closed at first: everything about a book being read that its page leaves
@@ -264,7 +256,6 @@ private fun HoursSheet(hours: Int?, onSave: (Int) -> Unit, onDismiss: () -> Unit
 }
 
 /** The reading a day that a date of the user's choice would take. Only worked out, never kept. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FinishBy(secondsLeft: Long, today: LocalDate) {
     var picked by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -279,29 +270,7 @@ private fun FinishBy(secondsLeft: Long, today: LocalDate) {
             else -> "${Durations.short(aDay)} a day"
         },
     ) { picking = true }
-    if (picking) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = (by?.takeIf { it >= today })?.let { it.toEpochDay() * DAY_MS },
-            initialDisplayedMonthMillis = (by?.takeIf { it >= today } ?: today).toEpochDay() * DAY_MS,
-            yearRange = today.year..today.year + 5,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today.toEpochDay() * DAY_MS
-                override fun isSelectableYear(year: Int) = year >= today.year
-            },
-        )
-        val colours = DatePickerDefaults.colors(containerColor = tokens.surface)
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(enabled = state.selectedDateMillis != null, onClick = {
-                    picked = state.selectedDateMillis?.let { it / DAY_MS }
-                    picking = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-            colors = colours,
-        ) { DatePicker(state, title = null, headline = null, showModeToggle = false, colors = colours) }
-    }
+    if (picking) DayPicker(by, today..LocalDate.of(today.year + 5, 12, 31), near = by ?: today, { picked = it.toEpochDay() }) { picking = false }
 }
 
 /** What the current read has come to so far. */

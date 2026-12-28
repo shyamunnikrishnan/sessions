@@ -38,6 +38,13 @@ class DatesTest {
     }
 
     @Test
+    fun someOfTheDays() {
+        assertEquals("5 of 7 days", ofDays(5, 7))
+        assertEquals("0 of 1 day", ofDays(0, 1))
+        assertEquals("1,012 of 1,340 days", ofDays(1012, 1340))
+    }
+
+    @Test
     fun hoursFollowThePhonesClock() {
         assertEquals("4:00 AM", formatHour(4, false))
         assertEquals("12:00 AM", formatHour(0, false))

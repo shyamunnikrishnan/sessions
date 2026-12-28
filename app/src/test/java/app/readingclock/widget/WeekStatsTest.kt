@@ -1,7 +1,6 @@
 package app.readingclock.widget
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,8 +23,6 @@ class WeekStatsTest {
         val w = WeekStats.build("2026-12-16", emptyMap(), emptyMap(), goal, goal)
         assertTrue(w.days.all { it.kind == BarKind.EMPTY })
         assertEquals(0, w.goalsMet)
-        assertEquals("0m", WeekStats.formatTotal(w.totalMs))
-        assertNull(w.best)
     }
 
     @Test
@@ -43,20 +40,12 @@ class WeekStatsTest {
             w.days.map { it.kind },
         )
         assertEquals(2, w.goalsMet)
-        assertEquals("4h 20m", WeekStats.formatTotal(w.totalMs))
-        assertEquals("2026-12-10", w.best?.dayKey)
     }
 
     @Test
     fun negativeTotalsClampToZero() {
         val w = WeekStats.build("2026-12-16", mapOf("2026-12-15" to -5 * minute), emptyMap(), goal, goal)
         assertEquals(0L, w.days[5].readMs)
-    }
-
-    @Test
-    fun formatsWeeklyTotals() {
-        assertEquals("12h 04m", WeekStats.formatTotal((12 * 60 + 4) * minute + 59_000))
-        assertEquals("45m", WeekStats.formatTotal(45 * minute))
     }
 
     @Test

@@ -1,6 +1,8 @@
 package app.readingclock.ui.sheets
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -47,25 +48,33 @@ import androidx.compose.ui.unit.dp
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
+import app.readingclock.data.BookStatus
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
+import app.readingclock.domain.DayRules
 import app.readingclock.domain.Durations
 import app.readingclock.domain.Overlaps
 import app.readingclock.domain.PageTrail
+import app.readingclock.domain.PickedTimes
 import app.readingclock.domain.RangeProblem
 import app.readingclock.domain.Reads
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.timer.TimerRepository
 import app.readingclock.ui.Pill
 import app.readingclock.ui.TextAction
+import app.readingclock.ui.TimeOfDayPicker
 import app.readingclock.ui.bleed
 import app.readingclock.ui.bookColour
 import app.readingclock.ui.flushStart
+import app.readingclock.ui.formatDayHeader
 import app.readingclock.ui.formatTime
 import app.readingclock.ui.formatTimeRange
 import app.readingclock.ui.hours24
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -107,18 +116,25 @@ fun SheetTitle(text: String) {
     Text(text, style = Type.heading, color = tokens.inkPrimary, modifier = Modifier.padding(bottom = 8.dp))
 }
 
-/** A time or duration with −5m/−1m/+1m/+5m pills, which go below it where "10:45 PM" doesn't fit beside them. */
+/**
+ * A time or duration with −5m/−1m/+1m/+5m pills, which go below it where "10:45 PM" doesn't fit beside them.
+ * With [onValue] the value looks like a field, and a tap on it opens something to pick another.
+ */
 @Composable
-fun StepperRow(label: String, value: String, onStep: (Long) -> Unit, steps: List<Pair<String, Long>> = minuteSteps) {
+fun StepperRow(label: String, value: String, onStep: (Long) -> Unit, steps: List<Pair<String, Long>> = minuteSteps, onValue: (() -> Unit)? = null) {
     val fontScale = LocalDensity.current.fontScale
     val stacked = fontScale >= 1.3f || !hours24 && (fontScale > 1f || LocalConfiguration.current.screenWidthDp < 400)
     val pills: @Composable () -> Unit = {
         steps.forEach { (text, delta) -> Pill(text, { onStep(delta) }, height = 44.dp, horizontalPadding = 8.dp) }
     }
     Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = if (stacked) 48.dp else 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (stacked && onValue == null) 48.dp else 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = Type.body, color = tokens.inkSecondary, modifier = Modifier.widthIn(min = 58.dp).padding(end = if (stacked) 12.dp else 6.dp))
-            Text(value, style = Type.bodyBold, color = tokens.inkPrimary, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+            Box(Modifier.weight(1f)) {
+                val field = if (onValue == null) Modifier else Modifier
+                    .height(40.dp).clip(FIELD).border(1.dp, tokens.tickMark, FIELD).clickable(role = Role.Button, onClickLabel = "pick a time", onClick = onValue).padding(horizontal = 10.dp)
+                Box(field, contentAlignment = Alignment.Center) { Text(value, style = Type.bodyBold, color = tokens.inkPrimary, maxLines = 1, softWrap = false) }
+            }
             if (!stacked) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { pills() }
         }
         if (stacked) FlowRow(
@@ -128,6 +144,8 @@ fun StepperRow(label: String, value: String, onStep: (Long) -> Unit, steps: List
         ) { pills() }
     }
 }
+
+private val FIELD = RoundedCornerShape(8.dp)
 
 private val minuteSteps = listOf("−5m" to -5 * MINUTE, "−1m" to -MINUTE, "+1m" to MINUTE, "+5m" to 5 * MINUTE)
 
@@ -222,6 +240,11 @@ fun choosableBooks(reading: List<Book>, all: List<Book>, current: Long?): List<B
     return if (extra != null) reading + extra else reading
 }
 
+/** Books to offer for a session on a day from [dayStart] on: those being read, and those finished since, for the last pages. */
+internal fun loggableBooks(all: List<Book>, dayStart: Long): List<Book> =
+    all.filter { it.status == BookStatus.READING } +
+        all.filter { it.status == BookStatus.FINISHED && (it.finishedEpochMs ?: 0) >= dayStart }.sortedByDescending { it.finishedEpochMs }
+
 /** Why the times picked can't be saved: the session they would [overlap]. [books] are all books. */
 @Composable
 private fun OverlapNote(overlap: Session, books: List<Book>) {
@@ -255,10 +278,10 @@ fun EditSessionSheet(
     allBooks: List<Book>,
     past: List<PastRead>,
     sessions: List<Session>,
+    resetHour: Int,
     toPages: Boolean = false,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var start by remember { mutableLongStateOf(session.startEpochMs) }
     var end by remember { mutableLongStateOf(session.endEpochMs ?: 0L) }
     var bookId by remember { mutableStateOf(session.bookId) }
@@ -272,23 +295,30 @@ fun EditSessionSheet(
     val moved = start != session.startEpochMs || (!running && end != session.endEpochMs)
     val (startAt, endAt) = if (moved) Overlaps.settled(sessions, start, if (running) null else end, except = session.id) else session.startEpochMs to session.endEpochMs
     val overlap = if (moved) Overlaps.find(sessions, startAt, endAt, System.currentTimeMillis(), before = session) else null
+    // Only by picking a time: the steps stop before that.
+    val endsFirst = !running && end < start
+    val toCome = moved && (if (running) start else end) > System.currentTimeMillis()
+    val zone = remember { ZoneId.systemDefault() }
+    val earliest = remember { minOf(DayRules.dayStartEpochMs(session.dayKey, zone, resetHour), session.startEpochMs) }
+    var picking by remember { mutableStateOf<String?>(null) }
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle(if (running) "Edit running session" else "Edit session")
         StepperRow("Start", formatTime(start, hours24), { d ->
             val now = System.currentTimeMillis()
-            start = (start + d).coerceAtMost(if (running) now else end)
-        })
-        if (!running) {
-            StepperRow("End", formatTime(end, hours24), { d ->
-                end = (end + d).coerceAtMost(System.currentTimeMillis()).coerceAtLeast(start)
-            })
-            Text(
-                "Duration ${Durations.short((end - start) / 1000)}",
-                style = Type.caption, color = tokens.inkSecondary,
-            )
-        } else {
-            Text("Still running · pause to set an end time", style = Type.caption, color = tokens.inkSecondary)
-        }
+            start = (start + d).coerceAtMost(if (running) now else end).coerceAtLeast(earliest)
+        }, onValue = { picking = START })
+        if (!running) StepperRow("End", formatTime(end, hours24), { d ->
+            end = (end + d).coerceAtMost(System.currentTimeMillis()).coerceAtLeast(start)
+        }, onValue = { picking = END })
+        Text(
+            when {
+                endsFirst -> "Ends before it starts"
+                toCome -> if (running) "Starts ${formatTime(start, hours24)}, which is still to come" else "Ends ${formatTime(end, hours24)}, which is still to come"
+                running -> "Still running · pause to set an end time"
+                else -> "Duration ${Durations.short((end - start) / 1000)}"
+            },
+            style = Type.caption, color = if (endsFirst || toCome) tokens.accent else tokens.inkSecondary,
+        )
         if (overlap != null) OverlapNote(overlap, allBooks)
         BookChooser(books, bookId) {
             // The stored pages are pages of the session's own book, not of another one.
@@ -310,7 +340,7 @@ fun EditSessionSheet(
                 app.clockChange { deleteSession(session.id) }
                 onDismiss()
             },
-            saveLabel = "Save", saveEnabled = overlap == null && !backwards,
+            saveLabel = "Save", saveEnabled = overlap == null && !backwards && !endsFirst && !toCome,
         ) {
             val endPage = if (bookId == null) null else page.toIntOrNull()
             // One that was stored stays until it is changed, also when it is where the reader left off by now.
@@ -319,7 +349,20 @@ fun EditSessionSheet(
             onDismiss()
         }
     }
+    picking?.let { which ->
+        TimeOfDayPicker(which, if (which == START) start else end, { time ->
+            if (which == END) end = PickedTimes.end(start, end, time, zone)
+            else {
+                val before = start
+                start = PickedTimes.start(start, session.dayKey, time, zone, resetHour)
+                session.endEpochMs?.let { end = PickedTimes.endFor(start, before, end, usual = it - session.startEpochMs) }
+            }
+        }) { picking = null }
+    }
 }
+
+private const val START = "Start"
+private const val END = "End"
 
 /** [book] as it stood in the read [readId], for its start page. */
 private fun bookAsRead(book: Book?, past: List<PastRead>, readId: Long?): Book? =
@@ -335,7 +378,6 @@ fun EditAdjustmentSheet(
     stepSeconds: Long,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var delta by remember { mutableLongStateOf(adjustment.deltaSeconds) }
     var bookId by remember { mutableStateOf(adjustment.bookId) }
     var readId by remember { mutableStateOf(adjustment.readId) }
@@ -365,25 +407,32 @@ fun EditAdjustmentSheet(
     }
 }
 
-/** "+ Log session": a finished session typed in by hand, inside the current reading day. It opens at the last half hour without one. */
+/**
+ * "+ Log session": a finished session typed in by hand, on the reading day [dayKey]. Today it opens at the last
+ * half hour without one, for an earlier day in the evening. It starts with the first of [likelyBooks] that can be chosen.
+ */
 @Composable
 fun LogSessionSheet(
     app: ReadingClockApp,
-    dayStartEpochMs: Long,
-    books: List<Book>,
+    dayKey: String,
+    resetHour: Int,
     allBooks: List<Book>,
     past: List<PastRead>,
     sessions: List<Session>,
-    defaultBookId: Long?,
+    likelyBooks: List<Long?>,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val openedAt = remember { System.currentTimeMillis() }
-    var duration by remember { mutableLongStateOf(minOf(30 * MINUTE, openedAt - dayStartEpochMs).coerceAtLeast(MINUTE)) }
+    val zone = remember { ZoneId.systemDefault() }
+    val dayStart = remember { DayRules.dayStartEpochMs(dayKey, zone, resetHour) }
+    val dayEnd = remember { DayRules.dayStartEpochMs(LocalDate.parse(dayKey).plusDays(1).toString(), zone, resetHour) }
+    val books = remember(allBooks) { loggableBooks(allBooks, dayStart) }
+    var duration by remember { mutableLongStateOf(minOf(30 * MINUTE, openedAt - dayStart).coerceAtLeast(MINUTE)) }
     var start by remember {
-        mutableLongStateOf(Overlaps.free(sessions, dayStartEpochMs, openedAt, duration) ?: (openedAt - duration).coerceAtLeast(dayStartEpochMs))
+        mutableLongStateOf(Overlaps.opening(sessions, dayStart, dayEnd, evening = PickedTimes.inDay(dayKey, LocalTime.of(22, 0), zone, resetHour), openedAt, duration))
     }
-    var bookId by remember { mutableStateOf(defaultBookId) }
+    var picking by remember { mutableStateOf(false) }
+    var bookId by remember { mutableStateOf(likelyBooks.firstOrNull { id -> books.any { it.id == id } }) }
     var readId by remember { mutableStateOf<Long?>(null) }
     var page by remember { mutableStateOf("") }
     var from by remember { mutableStateOf<String?>(null) }
@@ -393,7 +442,8 @@ fun LogSessionSheet(
     val overlap = Overlaps.find(sessions, startAt, endAt, now)
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Log session")
-        StepperRow("Start", formatTime(start, hours24), { d -> start = (start + d).coerceAtMost(now - MINUTE).coerceAtLeast(dayStartEpochMs) })
+        if (openedAt >= dayEnd) Text(formatDayHeader(dayKey), style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(bottom = 4.dp))
+        StepperRow("Start", formatTime(start, hours24), { d -> start = (start + d).coerceAtMost(minOf(now, dayEnd) - MINUTE).coerceAtLeast(dayStart) }, onValue = { picking = true })
         StepperRow("Length", Durations.short(duration / 1000), { d -> duration = (duration + d).coerceAtLeast(MINUTE) })
         Text(
             if (end > now) "Ends ${formatTime(end, hours24)}, which is still to come" else "Ends ${formatTime(end, hours24)}",
@@ -419,4 +469,5 @@ fun LogSessionSheet(
             onDismiss()
         }
     }
+    if (picking) TimeOfDayPicker(START, start, { start = PickedTimes.start(start, dayKey, it, zone, resetHour) }) { picking = false }
 }

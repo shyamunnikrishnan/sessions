@@ -45,4 +45,15 @@ object Overlaps {
         }
         return (end - length).takeIf { it >= dayStart }
     }
+
+    /**
+     * Where a session to log on the reading day from [dayStart] to [dayEnd] begins, before anything is picked: at
+     * the last free stretch of [length] up to now or, on an earlier day, up to [evening], when most reading is done.
+     */
+    fun opening(sessions: List<Session>, dayStart: Long, dayEnd: Long, evening: Long, now: Long, length: Long): Long {
+        val limit = minOf(now, dayEnd)
+        return free(sessions, dayStart, if (now < dayEnd) now else minOf(evening, limit), length)
+            ?: free(sessions, dayStart, limit, length)
+            ?: (limit - length).coerceAtLeast(dayStart)
+    }
 }

@@ -3,7 +3,7 @@
 You need JDK 21 and the Android SDK (platform 37). Android Studio finds the SDK by itself. On the command line, set `ANDROID_HOME`, or put `sdk.dir=/path/to/sdk` in `local.properties`.
 
 ```sh
-./gradlew testDebugUnitTest   # unit tests
+./gradlew testDebugUnitTest   # unit tests; the first run downloads an Android for them (about 200 MB)
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/
 ./gradlew assembleRelease     # shrunk, app/build/outputs/apk/release/
 ```

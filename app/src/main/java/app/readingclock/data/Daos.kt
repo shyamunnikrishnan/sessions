@@ -32,9 +32,6 @@ interface BookDao {
 
     @Query("SELECT * FROM books")
     suspend fun all(): List<Book>
-
-    @Insert
-    suspend fun insertAll(books: List<Book>): List<Long>
 }
 
 /** Earlier reads of books that were started again. The latest read is the book itself. */
@@ -42,6 +39,9 @@ interface BookDao {
 interface ReadDao {
     @Insert
     suspend fun insert(read: PastRead): Long
+
+    @Update
+    suspend fun update(read: PastRead)
 
     @Delete
     suspend fun delete(read: PastRead)
@@ -106,9 +106,6 @@ interface SessionDao {
     )
     suspend fun closedMsByDay(fromKey: String, toKey: String): List<DayTotal>
 
-    @Query("SELECT * FROM sessions WHERE day_key = :dayKey ORDER BY start_epoch_ms")
-    fun observeForDay(dayKey: String): Flow<List<Session>>
-
     @Query("SELECT * FROM sessions ORDER BY start_epoch_ms")
     suspend fun all(): List<Session>
 
@@ -140,9 +137,6 @@ interface AdjustmentDao {
             "WHERE day_key BETWEEN :fromKey AND :toKey GROUP BY day_key",
     )
     suspend fun secondsByDay(fromKey: String, toKey: String): List<DayTotal>
-
-    @Query("SELECT * FROM adjustments WHERE day_key = :dayKey ORDER BY created_epoch_ms")
-    fun observeForDay(dayKey: String): Flow<List<Adjustment>>
 
     @Query("SELECT * FROM adjustments ORDER BY created_epoch_ms")
     suspend fun all(): List<Adjustment>

@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Adjustment
@@ -91,6 +95,8 @@ import app.readingclock.ui.sheets.clockChange
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.time.ZoneId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -98,12 +104,15 @@ private sealed interface TodaySheet {
     data object AddBook : TodaySheet
     data class EditSession(val session: Session) : TodaySheet
     data class EditAdjustment(val adjustment: Adjustment) : TodaySheet
-    data object LogSession : TodaySheet
+    data class LogSession(val dayKey: String) : TodaySheet
     data class OfBook(val sheet: BookSheet) : TodaySheet
 }
 
 /** Index of the Rolodex header in the Today list, for the widget's book-strip deep link. */
 private const val ROLODEX_INDEX = 3
+
+/** Lets Today appear before a sheet comes up over it by itself. */
+private const val ASK_AFTER_MS = 400L
 
 /**
  * Today. Header, dial, controls and Rolodex sit above the
@@ -143,11 +152,33 @@ fun TodayScreen(
     var sheet by remember { mutableStateOf<TodaySheet?>(null) }
     val listState = rememberLazyListState()
 
+    // The page of a session stopped from a widget or the notification is asked for here, once. It gives way to
+    // whatever the widget opened the app for, and to a sheet left open, and is then asked for the next time.
+    var ledHere by remember { mutableStateOf(false) }
+    val stillToOpen by rememberUpdatedState(rolodexPending)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                app.prefs.pageAsk.filterNotNull().collect { ask ->
+                    delay(ASK_AFTER_MS)
+                    if (stillToOpen || ledHere || sheet != null) return@collect
+                    app.prefs.setPageAsk(null)
+                    val session = if (app.prefs.current().pagePrompt) app.timerRepository.sessionToAskAbout(ask) else null
+                    session?.bookId?.let { sheet = TodaySheet.OfBook(BookSheet.NotePage(session.id, it)) }
+                }
+            } finally {
+                ledHere = false
+            }
+        }
+    }
+
     // Widget book strip: focus the Rolodex, or add a first book.
     LaunchedEffect(rolodexPending, reading == null, snap == null) {
         val books = reading ?: return@LaunchedEffect
         val activeId = snap?.activeBookId
         if (!rolodexPending || snap == null) return@LaunchedEffect
+        ledHere = true
         if (books.isEmpty()) {
             sheet = TodaySheet.AddBook
         } else {
@@ -242,7 +273,9 @@ fun TodayScreen(
         }
         item(key = "log-divider") { Hairline(Modifier.padding(top = 8.dp)) }
         item(key = "log-header") {
-            SectionHeader("Today's sessions", "+ Log session", { sheet = TodaySheet.LogSession })
+            SectionHeader("Today's sessions", "+ Log session", {
+                sheet = TodaySheet.LogSession(DayRules.dayKey(System.currentTimeMillis(), ZoneId.systemDefault(), settings?.resetHour ?: Settings.DEFAULT_RESET_HOUR))
+            })
         }
         val entries = (daySessions.map { it.startEpochMs to it as Any } + dayAdjustments.map { it.createdEpochMs to it as Any })
             .sortedBy { it.first }
@@ -276,7 +309,7 @@ fun TodayScreen(
             onAdded = { showLinkMessage("Added ${it.title}", "Add on Goodreads", GoodreadsLinks.book(it.title, it.author, it.isbn)) },
             onDismiss = close,
         )
-        is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), allBooks, pastReads, allSessions, onDismiss = close)
+        is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), allBooks, pastReads, allSessions, resetHour, onDismiss = close)
         is TodaySheet.EditAdjustment -> EditAdjustmentSheet(
             app, open.adjustment, choosableBooks(booksNow, allBooks, open.adjustment.bookId), pastReads, s.stepSeconds, close,
         )
@@ -284,11 +317,7 @@ fun TodayScreen(
             app, open.sheet, BookTables(allBooks, pastReads, allSessions, allAdjustments, resetHour, now),
             onOpen = { sheet = it?.let(TodaySheet::OfBook) }, showMessage, showLinkMessage, openLink, offerFinish, onProgress = onBook,
         )
-        TodaySheet.LogSession -> {
-            val zone = ZoneId.systemDefault()
-            val todayKey = DayRules.dayKey(System.currentTimeMillis(), zone, resetHour)
-            LogSessionSheet(app, DayRules.dayStartEpochMs(todayKey, zone, resetHour), booksNow, allBooks, pastReads, allSessions, s.activeBookId, close)
-        }
+        is TodaySheet.LogSession -> LogSessionSheet(app, open.dayKey, resetHour, allBooks, pastReads, allSessions, listOf(s.activeBookId), close)
     }
 }
 

@@ -68,6 +68,7 @@ import app.readingclock.ui.history.rememberWorkedOut
 import app.readingclock.ui.share.ShareButton
 import app.readingclock.ui.share.SharePicture
 import app.readingclock.ui.share.ShareSheet
+import app.readingclock.ui.sheets.FinishedFact
 import app.readingclock.ui.sheets.ReadFacts
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
@@ -144,9 +145,14 @@ fun BookScreen(
                 }
             } else {
                 Heading(book, if (book.status == BookStatus.ARCHIVED) remember(data) { Pages.progress(book, data.sessions)?.pageText } else null)
-                if (read == null) QuietLine("No reading time was recorded.", Modifier.padding(top = 12.dp))
-                else Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-                    ReadFacts(book, reads, read, onEdit = { sheet = BookSheet.Edit(book, toWords = it) }, onSessions = { sessions = true }) { pickedRead = it }
+                if (read == null) {
+                    QuietLine("No reading time was recorded.", Modifier.padding(top = 12.dp))
+                    val days = data.finishDays(book, null)
+                    if (book.finishedEpochMs != null && days != null) Column(Modifier.padding(horizontal = 20.dp)) {
+                        FinishedFact(app, book, null, DayRules.dayKey(book.finishedEpochMs, ZoneId.systemDefault(), data.settings.resetHour), days)
+                    }
+                } else Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+                    ReadFacts(app, book, reads, read, data.finishDays(book, read.readId), onEdit = { sheet = BookSheet.Edit(book, toWords = it) }, onSessions = { sessions = true }) { pickedRead = it }
                 }
             }
         }
@@ -222,7 +228,8 @@ private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onAd
             style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(top = 4.dp),
         )
     }
-    if (page.needsPages) TextAction("Add pages", onAddPages, Modifier.padding(start = 20.dp, top = 8.dp).flushStart())
+    // Without any time left to show there is no date either, and the line stands in its place.
+    if (page.asksForPages) TextAction(if (left == null) "Add pages to see when you'll finish" else "Add pages", onAddPages, Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).flushStart())
     page.graph?.let {
         Spacer(Modifier.height(12.dp))
         BookGraph(it, page.finish, page.usualFinish, data, usual)

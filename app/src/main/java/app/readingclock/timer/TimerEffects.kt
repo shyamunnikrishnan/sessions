@@ -2,6 +2,8 @@ package app.readingclock.timer
 
 import android.content.Context
 import app.readingclock.domain.Accent
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Redraws the home-screen widget. The widget code provides the real one. */
 fun interface WidgetRefresher {
@@ -26,13 +28,19 @@ class TimerEffects(
     private val widget: () -> WidgetRefresher,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val order = Mutex()
+
     suspend fun refresh() {
         // First: whatever goes wrong below, the phone isn't left silent.
         quiet.sync()
-        val snap = repository.snapshot()
-        val t = now()
-        notification.update(snap, t, accent())
-        alarms.update(snap, t)
+        // One at a time, or a slow call from before a pause could bring back the notification a newer one took away.
+        // Not the widget: it may take a while, and reads the clock for itself.
+        order.withLock {
+            val snap = repository.snapshot()
+            val t = now()
+            notification.update(snap, t, accent())
+            alarms.update(snap, t)
+        }
         widget().refresh(context)
     }
 }

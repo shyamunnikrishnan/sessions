@@ -11,9 +11,11 @@ import app.readingclock.data.Settings
 import app.readingclock.domain.BookMove
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.EditedTimes
+import app.readingclock.domain.FinishDay
 import app.readingclock.domain.Finishing
 import app.readingclock.domain.GoalDays
 import app.readingclock.domain.Overlaps
+import app.readingclock.domain.PageAsk
 import app.readingclock.domain.PageRange
 import app.readingclock.domain.PageTrail
 import app.readingclock.domain.Reads
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -96,8 +99,16 @@ class TimerRepository(
         closed
     }
 
-    suspend fun toggle() {
-        if (db.sessions().active() != null) pause() else start()
+    /** Starts or stops the clock. Returns the session it closed, like [pause]. */
+    suspend fun toggle(): Session? {
+        if (db.sessions().active() != null) return pause()
+        start()
+        return null
+    }
+
+    /** The session [ask] is about, or null when the question has lapsed ([PageAsk.due]). */
+    suspend fun sessionToAskAbout(ask: PageAsk): Session? = mutex.withLock {
+        ask.due(db.sessions().all(), db.books().all(), todayKey(prefs.current()))
     }
 
     /** Adds [deltaSeconds] of reading to the day shown (negative to take time off). */
@@ -322,29 +333,36 @@ class TimerRepository(
         activateIfNone(bookId)
     }
 
-    suspend fun updateBook(book: app.readingclock.data.Book) = mutex.withLock { db.books().update(book) }
+    /**
+     * Corrects the day a finished read of [bookId] ended; [readId] null is the latest. Nothing for a day
+     * outside [FinishDay.range], which the sheet doesn't offer.
+     */
+    suspend fun setFinishDay(bookId: Long, readId: Long?, day: LocalDate) = mutex.withLock {
+        val book = db.books().get(bookId) ?: return@withLock
+        val settings = prefs.current()
+        val range = FinishDay.range(book, readId, db.reads().all(), db.sessions().all(), db.adjustments().all(), todayKey(settings), zone(), settings.resetHour)
+        if (range == null || day !in range) return@withLock
+        val at = FinishDay.epochMs(day, zone(), now())
+        if (readId == null) db.books().update(book.copy(finishedEpochMs = at))
+        else db.reads().get(readId)?.let { db.reads().update(it.copy(finishedEpochMs = at)) }
+    }
 
     /**
-     * Changes part of a book as it is stored now. Use this rather than [updateBook] from a sheet or
-     * a lookup, whose copy may be old: a cover that arrives late must not undo an edit made since.
+     * Changes part of a book as it is stored now. A sheet or a lookup may have an old copy: a cover that
+     * arrives late must not undo an edit made since.
      */
     suspend fun editBook(bookId: Long, change: (app.readingclock.data.Book) -> app.readingclock.data.Book) = mutex.withLock {
         db.books().get(bookId)?.let { db.books().update(change(it)) }
     }
 
     /**
-     * Moves a book out of the Rolodex (finished or archived). Its sessions keep it, so History
+     * Moves a book out of the Rolodex without finishing it. Its sessions keep it, so History
      * still counts its time. If it was active, no book is active afterwards; a running session
      * stays with the book it was read from.
      */
-    suspend fun retireBook(bookId: Long, status: String) = mutex.withLock {
+    suspend fun archiveBook(bookId: Long) = mutex.withLock {
         val book = db.books().get(bookId) ?: return@withLock
-        db.books().update(
-            book.copy(
-                status = status,
-                finishedEpochMs = if (status == app.readingclock.data.BookStatus.FINISHED) now() else book.finishedEpochMs,
-            ),
-        )
+        db.books().update(book.copy(status = BookStatus.ARCHIVED))
         if (prefs.current().activeBookId == bookId) prefs.setActiveBookId(null)
     }
 

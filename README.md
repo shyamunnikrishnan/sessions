@@ -51,7 +51,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 - Add word counts to two or more finished books, and the app works out your reading speed in words a minute.
 
 **Looking back**
-- History by week, with each day as a line in the colours of its books, and by month, down to each session, which you can edit.
+- History by week, with each day as a line in the colours of its books, and by month, down to each session, which you can edit. Forgot to start the clock? Add a session to any day.
 - A summary when you finish a book: time, days, sessions and pages an hour.
 - Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.
 - A short report for each month.

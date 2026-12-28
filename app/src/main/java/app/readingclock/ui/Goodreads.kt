@@ -11,14 +11,18 @@ import androidx.core.net.toUri
  */
 fun openGoodreads(context: Context, url: String): Boolean {
     val view = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return listOf(Intent(view).setPackage("com.goodreads"), view).any { intent ->
-        try {
-            context.startActivity(intent)
-            true
-        } catch (e: ActivityNotFoundException) {
-            false
-        } catch (e: SecurityException) {
-            false
-        }
-    }
+    return listOf(Intent(view).setPackage("com.goodreads"), view).any { open(context, it) }
 }
+
+/** Opens [url] in the browser. False if there is none. */
+fun openWebPage(context: Context, url: String): Boolean = open(context, Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+private fun open(context: Context, intent: Intent): Boolean =
+    try {
+        context.startActivity(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    }

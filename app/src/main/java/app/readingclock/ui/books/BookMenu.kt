@@ -8,6 +8,8 @@ import app.readingclock.data.Book
 import app.readingclock.data.BookStatus
 import app.readingclock.data.PastRead
 import app.readingclock.data.Session
+import app.readingclock.domain.DayRules
+import app.readingclock.domain.FinishDay
 import app.readingclock.domain.Finishing
 import app.readingclock.domain.GoodreadsLinks
 import app.readingclock.domain.PageRange
@@ -23,6 +25,7 @@ import app.readingclock.ui.sheets.NotePageSheet
 import app.readingclock.ui.sheets.OtherStart
 import app.readingclock.ui.sheets.SummarySheet
 import app.readingclock.ui.sheets.clockChange
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** A sheet about one book. Today and Books open the same ones. */
@@ -45,7 +48,12 @@ internal class BookTables(
     val adjustments: List<Adjustment>,
     val resetHour: Int,
     val now: Long,
-)
+) {
+    /** The days a finished read can be said to have ended on; null when it isn't finished. */
+    fun finishDays(book: Book, readId: Long?): ClosedRange<LocalDate>? = ZoneId.systemDefault().let { zone ->
+        FinishDay.range(book, readId, reads, sessions, adjustments, DayRules.dayKey(now, zone, resetHour), zone, resetHour)
+    }
+}
 
 /** Shows [sheet], and leads from one to the next through [onOpen], which gets null to close it. */
 @Composable
@@ -123,7 +131,7 @@ internal fun BookSheets(
         is BookSheet.Summary -> tables.books.firstOrNull { it.id == sheet.bookId }?.let { book ->
             summariesOf(book, finishing = sheet.justFinished).takeIf { it.isNotEmpty() }?.let { reads ->
                 SummarySheet(
-                    book, reads,
+                    app, book, reads, finishDays = { tables.finishDays(book, it) },
                     onGoodreads = if (sheet.justFinished) { { close(); openLink(GoodreadsLinks.book(book.title, book.author, book.isbn)) } } else null,
                     onDismiss = close,
                 )

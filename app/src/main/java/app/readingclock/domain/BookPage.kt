@@ -66,6 +66,9 @@ data class BookPage(
     /** A word count is all that is missing for a line at the usual speed. */
     val needsWords: Boolean,
 ) {
+    /** Offer to add pages: something is missing, or a book not begun yet has neither a page nor an estimate. */
+    val asksForPages: Boolean get() = needsPages || (progress == null && secondsLeft == null)
+
     /** The lines for the usual speed there are to choose from. */
     val usualLines: List<UsualLine> = UsualLine.entries.filter { if (it == UsualLine.SO_FAR) graph?.usualSoFar != null else usualFinish != null }
 

@@ -87,8 +87,10 @@ import app.readingclock.ui.formatLongDay
 import app.readingclock.ui.formatMonthShort
 import app.readingclock.ui.formatShortDay
 import app.readingclock.ui.formatWeekday
+import app.readingclock.ui.ofDays
 import app.readingclock.ui.sheets.EditAdjustmentSheet
 import app.readingclock.ui.sheets.EditSessionSheet
+import app.readingclock.ui.sheets.LogSessionSheet
 import app.readingclock.ui.sheets.choosableBooks
 import app.readingclock.ui.stats.StatsScreen
 import app.readingclock.ui.theme.Type
@@ -121,6 +123,8 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     // The day tapped in the month calendar: its sessions then take the place of the month's books.
     var pickedDay by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Any?>(null) }
+    /** The day a session is being logged for. */
+    var logging by remember { mutableStateOf<String?>(null) }
 
     // An open report takes the place of History.
     var openMonth by rememberSaveable { mutableStateOf<String?>(null) }
@@ -134,7 +138,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     val weekStart = remember(locale) { firstDayOfWeek(locale) }
 
     if (statsOpen) {
-        StatsScreen(data, onBack = { onStats(false) }, showMessage, modifier)
+        StatsScreen(app, data, onBack = { onStats(false) }, showMessage, modifier)
         return
     }
     openMonth?.let { month ->
@@ -154,6 +158,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     }
     val toggle: (String) -> Unit = { expanded = if (expanded == it) null else it }
     val edit: (Any) -> Unit = { editing = it }
+    val log: (String) -> Unit = { logging = it }
 
     val week = remember(data, weekOffset) {
         val lastKey = LocalDate.parse(todayKey).minusWeeks(weekOffset.toLong()).toString()
@@ -232,7 +237,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
             val scale = DayLines.scale(week.days)
             week.days.reversed().forEach { d ->
                 item(key = "day-${d.dayKey}") { DayLine(d, parts[d.dayKey].orEmpty(), scale, d.dayKey == todayKey, expanded == d.dayKey) { toggle(d.dayKey) } }
-                if (expanded == d.dayKey) entries(d.dayKey, data, edit)
+                if (expanded == d.dayKey) entries(d.dayKey, data, edit, log)
             }
             item { Spacer(Modifier.height(8.dp)) }
         } else {
@@ -256,7 +261,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
                     Text(Durations.short(day.seconds), style = Type.heading, color = t.inkPrimary)
                 }
             }
-            entries(day.dayKey, data, edit)
+            entries(day.dayKey, data, edit, log)
             item(key = "whole-month") {
                 TextAction("Show the whole month", { pickedDay = null }, Modifier.padding(horizontal = 20.dp).flushStart())
             }
@@ -272,6 +277,11 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
     }
 
     EditEntrySheet(app, editing, data) { editing = null }
+    logging?.let { day ->
+        // More of what was read that day is the likeliest, else the book on the clock.
+        val likely = data.sessionsByDay[day].orEmpty().map { it.bookId }.reversed() + data.settings.activeBookId
+        LogSessionSheet(app, day, data.settings.resetHour, data.books, data.reads, data.sessions, likely) { logging = null }
+    }
 }
 
 /** Edits or deletes [entry], a session or an adjustment. Nothing for null. [toPages]: opened to fill in the pages of a session. */
@@ -279,7 +289,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
 internal fun EditEntrySheet(app: ReadingClockApp, entry: Any?, data: HistoryData, toPages: Boolean = false, onDismiss: () -> Unit) {
     val reading = data.books.filter { it.status == BookStatus.READING }
     when (entry) {
-        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.books, data.reads, data.sessions, toPages, onDismiss)
+        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.books, data.reads, data.sessions, data.settings.resetHour, toPages, onDismiss)
         is Adjustment -> EditAdjustmentSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.reads, data.settings.stepSeconds, onDismiss)
         else -> {}
     }
@@ -293,8 +303,8 @@ internal fun describeDay(day: DayStat): String =
         else -> ""
     }
 
-/** The sessions and adjustments of one day, to edit. */
-private fun LazyListScope.entries(dayKey: String, data: HistoryData, onEdit: (Any) -> Unit) {
+/** The sessions and adjustments of one day, to edit, and after them the way to add one. */
+private fun LazyListScope.entries(dayKey: String, data: HistoryData, onEdit: (Any) -> Unit, onLog: (String) -> Unit) {
     val entries = data.entries(dayKey)
     if (entries.isEmpty()) item(key = "day-$dayKey-empty") { QuietLine("Nothing logged this day.") }
     entries.forEach { e ->
@@ -305,6 +315,7 @@ private fun LazyListScope.entries(dayKey: String, data: HistoryData, onEdit: (An
             }
         }
     }
+    item(key = "log-$dayKey") { TextAction("+ Log session", { onLog(dayKey) }, Modifier.padding(horizontal = 20.dp).flushStart()) }
 }
 
 /** What a book got in the week or month shown, with the colour it has in the lines. */
@@ -443,12 +454,12 @@ internal fun Pager(
     }
 }
 
-/** The four figures over Week and Month. With no goal day among them, days read replaces goals met. */
+/** The four figures over Week and Month. With no goal day among them, days read takes the place of the goal. */
 @Composable
 private fun Summary(goalsMet: Int, goalDays: Int, daysRead: Int, days: Int, total: Long, average: Long, best: Long) {
     MetricRow {
         if (goalDays > 0) {
-            Metric("Goals met", "$goalsMet of $goalDays", Modifier.weight(1f))
+            Metric("Goal met", ofDays(goalsMet, goalDays), Modifier.weight(1f))
         } else {
             Metric("Days read", if (days > 0) "$daysRead of $days" else "0", Modifier.weight(1f))
         }
@@ -467,7 +478,8 @@ internal fun MetricRow(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 internal fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
+    // One thing to a screen reader: a figure says nothing without its label.
+    Column(modifier.semantics(mergeDescendants = true) {}) {
         Text(value, style = Type.heading, color = tokens.inkPrimary)
         Text(label, style = Type.caption, color = tokens.inkSecondary)
     }

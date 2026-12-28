@@ -71,6 +71,9 @@ fun formatFinishDay(day: LocalDate, today: LocalDate): String = when {
     else -> day.format(monthDayYear)
 }
 
+/** "5 of 7 days", "0 of 1 day" */
+fun ofDays(some: Int, days: Int): String = "%,d of %,d %s".format(Locale.US, some, days, if (days == 1) "day" else "days")
+
 /** "4 AM", "12 PM", or "04:00", "12:00" */
 fun formatHourShort(hour: Int, hours24: Boolean): String =
     if (hours24) formatHour(hour, true) else "${if (hour % 12 == 0) 12 else hour % 12} ${if (hour % 24 < 12) "AM" else "PM"}"

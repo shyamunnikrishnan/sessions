@@ -47,10 +47,7 @@ data class DayBar(
 /** The last seven reading days, today last. Pure. */
 data class WeekStats(val days: List<DayBar>, val todayGoalMs: Long) {
 
-    val totalMs: Long get() = days.sumOf { it.readMs }
     val goalsMet: Int get() = days.count { it.goalMet }
-    val averageMs: Long get() = if (days.isEmpty()) 0 else totalMs / days.size
-    val best: DayBar? get() = days.filter { it.minutes > 0 }.maxByOrNull { it.readMs }
 
     /** Reading at the top of the strip: the goal or the longest day. Without a goal, at least an hour. */
     val scaleMs: Long get() = maxOf(if (todayGoalMs > 0) todayGoalMs else 3_600_000L, days.maxOf { it.readMs })
@@ -99,14 +96,6 @@ data class WeekStats(val days: List<DayBar>, val todayGoalMs: Long) {
             DayOfWeek.FRIDAY -> "F"
             DayOfWeek.SATURDAY -> "S"
             DayOfWeek.SUNDAY -> "S"
-        }
-
-        /** "12h 04m", or "45m" under an hour. */
-        fun formatTotal(ms: Long): String {
-            val minutes = ms.coerceAtLeast(0) / 60_000
-            val h = minutes / 60
-            val m = minutes % 60
-            return if (h > 0) "%dh %02dm".format(h, m) else "${m}m"
         }
     }
 }

@@ -14,11 +14,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.readingclock.domain.AccentSource
 import app.readingclock.domain.BackupFailure
 import app.readingclock.domain.PaceFrom
+import app.readingclock.domain.PageAsk
 import app.readingclock.domain.QuietRecord
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
 import app.readingclock.domain.UsualLine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
@@ -147,6 +149,8 @@ class AppPrefs(private val context: Context) {
         val failureClosed = booleanPreferencesKey("auto_backup_failure_closed")
         val quietSession = longPreferencesKey("quiet_session")
         val quietOn = booleanPreferencesKey("quiet_on")
+        val askSession = longPreferencesKey("page_ask_session")
+        val askEnd = longPreferencesKey("page_ask_end")
     }
 
     private object Keys {
@@ -246,6 +250,23 @@ class AppPrefs(private val context: Context) {
             } else {
                 it[PhoneKeys.quietSession] = record.sessionId
                 it[PhoneKeys.quietOn] = record.on
+            }
+        }
+    }
+
+    /** The page to ask for when Today is next opened, after the clock was stopped outside the app. In no backup. */
+    val pageAsk: Flow<PageAsk?> by lazy {
+        phone.data.map { p -> p[PhoneKeys.askSession]?.let { PageAsk(it, p[PhoneKeys.askEnd] ?: 0) } }.distinctUntilChanged()
+    }
+
+    suspend fun setPageAsk(ask: PageAsk?) {
+        phone.edit {
+            if (ask == null) {
+                it.remove(PhoneKeys.askSession)
+                it.remove(PhoneKeys.askEnd)
+            } else {
+                it[PhoneKeys.askSession] = ask.sessionId
+                it[PhoneKeys.askEnd] = ask.endEpochMs
             }
         }
     }

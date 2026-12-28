@@ -22,12 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.readingclock.ReadingClockApp
 import app.readingclock.data.Book
 import app.readingclock.domain.Durations
 import app.readingclock.domain.ReadSummary
 import app.readingclock.domain.TotalPages
 import app.readingclock.domain.WordCount
 import app.readingclock.ui.BookCover
+import app.readingclock.ui.DayPicker
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.OpenFact
@@ -39,6 +41,7 @@ import app.readingclock.ui.share.SharePicture
 import app.readingclock.ui.share.ShareSheet
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -46,7 +49,7 @@ import java.util.Locale
  * [reads] has at least one read, oldest first. It opens on the one numbered [open], else on the latest.
  */
 @Composable
-fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)?, open: Int? = null, onDismiss: () -> Unit) {
+fun SummarySheet(app: ReadingClockApp, book: Book, reads: List<ReadSummary>, finishDays: (readId: Long?) -> ClosedRange<LocalDate>?, onGoodreads: (() -> Unit)?, open: Int? = null, onDismiss: () -> Unit) {
     val t = tokens
     var picked by rememberSaveable { mutableStateOf(open) }
     val read = reads.firstOrNull { it.number == picked } ?: reads.last()
@@ -70,16 +73,16 @@ fun SummarySheet(book: Book, reads: List<ReadSummary>, onGoodreads: (() -> Unit)
                 }
                 if (summary.finished) ShareButton({ sharing = SharePicture.of(book, read) }, Modifier.align(Alignment.Top).offset(x = 16.dp, y = (-12).dp))
             }
-            ReadFacts(book, reads, read) { picked = it }
+            ReadFacts(app, book, reads, read, finishDays(read.readId)) { picked = it }
             SheetButtons(onDelete = onGoodreads, deleteLabel = "Update Goodreads", saveLabel = "Done", onSave = onDismiss)
         }
     }
     sharing?.let { ShareSheet(it) { sharing = null } }
 }
 
-/** What [read], one of [reads], came to. Also on the book's page, which can edit the book: [onEdit], told whether it is for the word count. [onSessions] lists the sessions of [read]. */
+/** What [read], one of [reads], came to. Also on the book's page, which can edit the book: [onEdit], told whether it is for the word count. [onSessions] lists the sessions of [read]. [finishDays] are the days it can have ended on. */
 @Composable
-internal fun ReadFacts(book: Book, reads: List<ReadSummary>, read: ReadSummary, onEdit: ((toWords: Boolean) -> Unit)? = null, onSessions: (() -> Unit)? = null, onRead: (Int) -> Unit) {
+internal fun ReadFacts(app: ReadingClockApp, book: Book, reads: List<ReadSummary>, read: ReadSummary, finishDays: ClosedRange<LocalDate>?, onEdit: ((toWords: Boolean) -> Unit)? = null, onSessions: (() -> Unit)? = null, onRead: (Int) -> Unit) {
     val t = tokens
     val summary = read.summary
     Column {
@@ -94,7 +97,8 @@ internal fun ReadFacts(book: Book, reads: List<ReadSummary>, read: ReadSummary, 
         if (read.of > 1 && reads.size == 1) Text(read.label, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(bottom = 12.dp))
         Fact("Started", formatLongDay(summary.firstDay))
         Hairline()
-        Fact(if (summary.finished) "Finished" else "Last read", formatLongDay(summary.lastDay))
+        if (summary.finished && finishDays != null) FinishedFact(app, book, read.readId, summary.lastDay, finishDays)
+        else Fact(if (summary.finished) "Finished" else "Last read", formatLongDay(summary.lastDay))
         Hairline()
         Fact("Days read", summary.days.toString())
         if (summary.sessions > 0) {
@@ -111,6 +115,15 @@ internal fun ReadFacts(book: Book, reads: List<ReadSummary>, read: ReadSummary, 
         }
         WordCountFact(book, onAdd = onEdit?.let { { it(true) } })
     }
+}
+
+/** The day a read was finished. The app takes the day it is told, so a tap corrects it, to one of [days]. */
+@Composable
+internal fun FinishedFact(app: ReadingClockApp, book: Book, readId: Long?, dayKey: String, days: ClosedRange<LocalDate>) {
+    var picking by remember { mutableStateOf(false) }
+    val shown = LocalDate.parse(dayKey)
+    OpenFact("Finished", formatLongDay(dayKey)) { picking = true }
+    if (picking) DayPicker(shown, days, onPick = { if (it != shown) app.clockChange { setFinishDay(book.id, readId, it) } }) { picking = false }
 }
 
 /** Without a count it offers to add one, or is left out where nothing can be edited. */

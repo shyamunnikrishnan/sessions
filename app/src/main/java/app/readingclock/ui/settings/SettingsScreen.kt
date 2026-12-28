@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -75,6 +77,7 @@ import app.readingclock.ui.flushStart
 import app.readingclock.ui.formatHour
 import app.readingclock.ui.formatTime
 import app.readingclock.ui.hours24
+import app.readingclock.ui.openWebPage
 import app.readingclock.ui.sheets.AppSheet
 import app.readingclock.ui.sheets.PageField
 import app.readingclock.ui.sheets.SheetButtons
@@ -93,6 +96,7 @@ import kotlinx.coroutines.launch
 private const val MIN_GOAL_MIN = 30
 private const val MAX_GOAL_MIN = 240
 private const val GOAL_STEP_MIN = 15
+private const val RELEASES = "https://github.com/shyamunnikrishnan/sessions/releases"
 
 /** Rows have less room above and below their text than a [Group] has. This makes up for it next to a line. */
 private val ROW_EDGE = 6.dp
@@ -444,6 +448,17 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                 importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
             }
         }
+
+        item {
+            // Where new versions come out. The app never looks for one by itself.
+            val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "open its releases") {
+                    if (!openWebPage(context, RELEASES)) showMessage("Nothing on this phone can open the page")
+                }.padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text("Sessions $version", style = Type.caption, color = t.inkSecondary) }
+        }
     }
 }
 
@@ -486,8 +501,8 @@ private fun AccentChoice(st: Settings, onChange: (AccentSource, String?) -> Unit
 
     Text("Accent colour", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
     Column(Modifier.selectableGroup()) {
-        ChoiceRow(followsBook, "From the book", "The spine colour you pick for it, or else its cover") { onChange(AccentSource.COVER, st.accentColor) }
-        ChoiceRow(!followsBook, "One colour", "The same for every book") { if (followsBook) pick(color) }
+        ChoiceRow(followsBook, "From the book", "The colour you picked, or its cover's") { onChange(AccentSource.COVER, st.accentColor) }
+        ChoiceRow(!followsBook, "One colour", "For every book") { if (followsBook) pick(color) }
     }
     ColourChoices(
         Accent.choices, Accent.moreChoices, color, earlier = st.accentColor, active = !followsBook,

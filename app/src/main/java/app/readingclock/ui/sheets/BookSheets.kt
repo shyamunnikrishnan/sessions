@@ -28,7 +28,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,7 +94,6 @@ fun AddBookSheet(
     onAdded: (Book) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf(AddMode.SEARCH) }
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -316,7 +314,6 @@ fun BookActionsSheet(
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     AppSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(book.title, style = Type.bookTitle.copy(fontSize = Type.heading.fontSize), color = tokens.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -408,7 +405,7 @@ fun BookActionsSheet(
             if (book.status == BookStatus.READING) {
                 Hairline()
                 ActionRow("Archive", "Its time stays in History") {
-                    app.clockChange { retireBook(book.id, BookStatus.ARCHIVED) }
+                    app.clockChange { archiveBook(book.id) }
                     onDone("Archived ${book.title}")
                     onDismiss()
                 }
@@ -449,7 +446,6 @@ data class OtherStart(val page: String, val total: String)
 /** [currentPage] is the last known page. With [otherStart] the sheet opens ready for the start page. */
 @Composable
 fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStart: OtherStart?, toWords: Boolean = false, onReachedEnd: () -> Unit = {}, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(book.title) }
     var author by rememberSaveable { mutableStateOf(book.author) }
     var pickedColor by rememberSaveable { mutableStateOf(book.spineColor.takeIf { SpineColors.isPicked(book) }) } // null: automatic
