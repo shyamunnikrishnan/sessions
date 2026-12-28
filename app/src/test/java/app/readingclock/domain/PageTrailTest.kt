@@ -40,7 +40,17 @@ class PageTrailTest {
         assertEquals(emptyList<Any>(), trail.waiting)
         assertEquals(listOf<Any>(100, 110, 30 * 60_000L), trail.noted.last().let { listOf<Any>(it.from, it.to, it.ms) })
         assertEquals(10.0, pages(book(), s)[day(1)]!!, 1e-9)
-        assertEquals(mapOf(s[0].id to "Page 1 – 100", s[2].id to "Page 100 – 110"), BookLog.pages(trail))
+        assertEquals(mapOf(s[0].id to "Page 1 – 100", s[1].id to "Page 100 – ?", s[2].id to "Page ? – 110"), BookLog.pages(trail))
+    }
+
+    @Test fun `the list says where sessions with one note began and ended`() {
+        val s = listOf(read(4, 25), read(3, null, 10), read(2, null, 10), read(1, 31, 10))
+        fun labels(sessions: List<Session>) = BookLog.pages(PageTrail.of(book(), sessions)).let { all -> sessions.drop(1).map { all[it.id] } }
+        assertEquals(listOf("Page 25 – ?", null, "Page ? – 31"), labels(s))
+        // Filling one in splits them.
+        assertEquals(listOf("Page 25 – 28", "Page 28 – ?", "Page ? – 31"), labels(listOf(s[0], s[1].copy(endPage = 28), s[2], s[3])))
+        // A tap on the clock taken back at once is no session to speak of.
+        assertEquals(listOf(null, "Page 25 – 31"), labels(listOf(s[0], read(2, null, minutes = 0), s[3])))
     }
 
     @Test fun `time after the last note waits for pages`() {

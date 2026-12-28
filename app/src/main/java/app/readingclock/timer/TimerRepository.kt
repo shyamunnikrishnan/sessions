@@ -10,6 +10,7 @@ import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import app.readingclock.domain.BookMove
 import app.readingclock.domain.DayRules
+import app.readingclock.domain.EditedTimes
 import app.readingclock.domain.Finishing
 import app.readingclock.domain.GoalDays
 import app.readingclock.domain.Overlaps
@@ -177,16 +178,15 @@ class TimerRepository(
     /**
      * Edits a logged session: new start and end (end ignored while it runs), book and which
      * read of it (null = the latest), and the pages it began at (null = where the reader was) and reached
-     * (null = not noted). The session keeps its day; times are kept inside that reading day and never past
-     * now. Times that would overlap another session stay as they were; the sheet doesn't offer to save them.
+     * (null = not noted). The session keeps its day; times that were changed are kept inside that reading day and never past
+     * now ([EditedTimes]). Times that would overlap another session stay as they were; the sheet doesn't offer to save them.
      */
     suspend fun editSession(id: Long, startEpochMs: Long, endEpochMs: Long?, bookId: Long?, readId: Long?, fromPage: Int?, endPage: Int?) = mutex.withLock {
         val session = db.sessions().get(id) ?: return@withLock
         val resetHour = prefs.current().resetHour
         val dayStart = DayRules.dayStartEpochMs(session.dayKey, zone(), resetHour)
         val t = now()
-        var start = startEpochMs.coerceIn(dayStart, t)
-        var end = if (session.endEpochMs == null) null else (endEpochMs ?: session.endEpochMs).coerceIn(start, t)
+        var (start, end) = EditedTimes.of(session, startEpochMs, endEpochMs, dayStart, t)
         if (Overlaps.find(db.sessions().all(), start, end, t, before = session) != null) {
             start = session.startEpochMs
             end = session.endEpochMs

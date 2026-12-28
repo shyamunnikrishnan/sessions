@@ -280,7 +280,7 @@ fun EditSessionSheet(
         })
         if (!running) {
             StepperRow("End", formatTime(end, hours24), { d ->
-                end = (end + d).coerceIn(start, System.currentTimeMillis())
+                end = (end + d).coerceAtMost(System.currentTimeMillis()).coerceAtLeast(start)
             })
             Text(
                 "Duration ${Durations.short((end - start) / 1000)}",
@@ -393,7 +393,7 @@ fun LogSessionSheet(
     val overlap = Overlaps.find(sessions, startAt, endAt, now)
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Log session")
-        StepperRow("Start", formatTime(start, hours24), { d -> start = (start + d).coerceIn(dayStartEpochMs, now - MINUTE) })
+        StepperRow("Start", formatTime(start, hours24), { d -> start = (start + d).coerceAtMost(now - MINUTE).coerceAtLeast(dayStartEpochMs) })
         StepperRow("Length", Durations.short(duration / 1000), { d -> duration = (duration + d).coerceAtLeast(MINUTE) })
         Text(
             if (end > now) "Ends ${formatTime(end, hours24)}, which is still to come" else "Ends ${formatTime(end, hours24)}",

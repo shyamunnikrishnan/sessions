@@ -81,6 +81,7 @@ import app.readingclock.ui.formatTime
 import app.readingclock.ui.formatTimeRange
 import app.readingclock.ui.hours24
 import app.readingclock.ui.rememberNow
+import app.readingclock.ui.rememberToday
 import app.readingclock.ui.sheets.AddBookSheet
 import app.readingclock.ui.sheets.EditAdjustmentSheet
 import app.readingclock.ui.sheets.EditSessionSheet
@@ -126,8 +127,10 @@ fun TodayScreen(
     onBook: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val snap by remember { app.timerRepository.observe() }.collectAsState(initial = null)
     val settings by app.prefs.settings.collectAsState(initial = null)
+    // A new reading day changes no table, so the clock is asked again then. The last snapshot shows until it answers.
+    val today = rememberToday(settings?.resetHour)
+    val snap by remember(today) { app.timerRepository.observe() }.collectAsState(initial = null)
     // Null until loaded, then "" when never closed, so the message can't flash up first.
     val hintClosedDay by remember { app.prefs.pagesHintClosedDay.map { it.orEmpty() } }.collectAsState(initial = null)
     val reading by remember { app.database.books().observeReading() }.collectAsState(initial = null)
