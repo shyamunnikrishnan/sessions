@@ -19,10 +19,14 @@
 Tap play when you open your book and pause when you put it down. Sessions keeps the time, remembers where you are, and shows how your day, week and year of reading add up. There are no ads, accounts, badges or nagging notifications.
 
 <p align="center">
-  <img src="docs/images/widgets.png" width="24%" alt="The widgets on a home screen">
-  <img src="docs/images/today.png" width="24%" alt="Today: the clock and the books being read">
-  <img src="docs/images/book.png" width="24%" alt="The page of a book, with its finish date and pages over time">
-  <img src="docs/images/share.png" width="24%" alt="Sharing a year as a picture">
+  <img src="docs/images/widgets.png" width="32%" alt="The widgets on a home screen">
+  <img src="docs/images/today.png" width="32%" alt="Today: the clock and the books being read">
+  <img src="docs/images/book.png" width="32%" alt="The page of a book, with its finish date and pages over time">
+</p>
+<p align="center">
+  <img src="docs/images/books.png" width="32%" alt="Books: those being read, and the covers of the finished ones by year">
+  <img src="docs/images/history.png" width="32%" alt="History: a week, with each day as a line in the colours of its books">
+  <img src="docs/images/share.png" width="32%" alt="Sharing a year as a picture">
 </p>
 
 ## Features
