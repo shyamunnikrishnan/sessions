@@ -134,6 +134,10 @@ fun TodayScreen(
     offerSplit: (BookMove?, Book) -> Unit,
     openBackupSettings: () -> Unit,
     onBook: (Long) -> Unit,
+    /** Stops the clock, and asks for the page or says what became of the session. The other screens use the same one. */
+    onPause: () -> Unit,
+    /** Something opened by [onPause] or a message is over the screen. */
+    covered: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val settings by app.prefs.settings.collectAsState(initial = null)
@@ -156,13 +160,14 @@ fun TodayScreen(
     // whatever the widget opened the app for, and to a sheet left open, and is then asked for the next time.
     var ledHere by remember { mutableStateOf(false) }
     val stillToOpen by rememberUpdatedState(rolodexPending)
+    val coveredNow by rememberUpdatedState(covered)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 app.prefs.pageAsk.filterNotNull().collect { ask ->
                     delay(ASK_AFTER_MS)
-                    if (stillToOpen || ledHere || sheet != null) return@collect
+                    if (stillToOpen || ledHere || coveredNow || sheet != null) return@collect
                     app.prefs.setPageAsk(null)
                     val session = if (app.prefs.current().pagePrompt) app.timerRepository.sessionToAskAbout(ask) else null
                     session?.bookId?.let { sheet = TodaySheet.OfBook(BookSheet.NotePage(session.id, it)) }
@@ -209,16 +214,8 @@ fun TodayScreen(
     }
     val titles = allBooks.associateBy { it.id }
 
-    // The button does what it shows. The session is stopped and saved before any page is asked for.
-    val onToggle: () -> Unit = {
-        if (!s.isRunning) app.clockChange { start() }
-        else app.appScope.launch {
-            val stopped = app.timerRepository.pause()
-            val bookId = stopped?.bookId
-            if (bookId != null && settings?.pagePrompt == true) sheet = TodaySheet.OfBook(BookSheet.NotePage(stopped.id, bookId))
-            app.timerEffects.refresh()
-        }
-    }
+    // The button does what it shows.
+    val onToggle: () -> Unit = { if (s.isRunning) onPause() else app.clockChange { start() } }
 
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
@@ -309,7 +306,7 @@ fun TodayScreen(
             onAdded = { showLinkMessage("Added ${it.title}", "Add on Goodreads", GoodreadsLinks.book(it.title, it.author, it.isbn)) },
             onDismiss = close,
         )
-        is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), allBooks, pastReads, allSessions, resetHour, onDismiss = close)
+        is TodaySheet.EditSession -> EditSessionSheet(app, open.session, choosableBooks(booksNow, allBooks, open.session.bookId), allBooks, pastReads, allSessions, resetHour, s.stepSeconds, onDismiss = close)
         is TodaySheet.EditAdjustment -> EditAdjustmentSheet(
             app, open.adjustment, choosableBooks(booksNow, allBooks, open.adjustment.bookId), pastReads, s.stepSeconds, close,
         )
@@ -342,12 +339,13 @@ private fun TopRow(s: TimerSnapshot, noBook: Boolean) {
 private fun Controls(s: TimerSnapshot, onStep: (Boolean) -> Unit, onToggle: () -> Unit) {
     val t = tokens
     val step = ReadingNotification.formatStep(s.stepSeconds)
+    // Grey without a session to change, for example after another book was chosen. Starting the clock brings them back.
     Row(
         Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Pill("−$step", { onStep(false) }, Modifier.width(88.dp), horizontalPadding = 8.dp)
+        Pill("−$step", { onStep(false) }, Modifier.width(88.dp), enabled = s.canStep, horizontalPadding = 8.dp)
         Spacer(Modifier.width(24.dp))
         Box(
             Modifier
@@ -366,7 +364,7 @@ private fun Controls(s: TimerSnapshot, onStep: (Boolean) -> Unit, onToggle: () -
             )
         }
         Spacer(Modifier.width(24.dp))
-        Pill("+$step", { onStep(true) }, Modifier.width(88.dp), horizontalPadding = 8.dp)
+        Pill("+$step", { onStep(true) }, Modifier.width(88.dp), enabled = s.canStep, horizontalPadding = 8.dp)
     }
 }
 
@@ -382,7 +380,7 @@ private fun DrawScope.dotAfter(title: TextLayoutResult, color: Color) {
 
 /**
  * One book in the Rolodex list: small cover, title with the time read at the end of its line, author,
- * and the page reached when known, with the way to the book's page at its end. At large text sizes the
+ * and the page reached when known. That line always ends with the way to the book's page. At large text sizes the
  * time goes last. The active book has a dot after its title.
  * Tap makes it the active book, and changes nothing when it already is; the ⋮ button or a long-press opens finish, edit
  * and archive.
@@ -441,8 +439,8 @@ private fun RolodexRow(
                 book.author.ifBlank { "Unknown author" },
                 style = Type.caption, color = t.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (progress != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(progress, style = Type.captionMedium, color = t.inkSecondary, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(progress.orEmpty(), style = Type.captionMedium, color = t.inkSecondary, modifier = Modifier.weight(1f))
                 ProgressButton(onProgress)
             }
             if (stacked) time(Modifier)
@@ -478,7 +476,7 @@ private fun ProgressButton(onClick: () -> Unit) {
             }
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Progress" },
+            .semantics { contentDescription = "Open book" },
         contentAlignment = Alignment.BottomEnd,
     ) {
         // The icon has a small margin of its own: moved by it, the line ends where the time above it does.
@@ -541,12 +539,15 @@ private fun LogRow(
 
 /**
  * With [day], in a list of one book, that takes the place of its title, and [pages] are there too.
- * [addPages]: its time counts for no pages yet.
+ * [addPages]: its time counts for no pages yet. Breaks and what was added or taken off by hand follow the times:
+ * they are why the length at the end isn't the time between them.
  */
 @Composable
 fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, pages: String? = null, addPages: Boolean = false, onClick: () -> Unit) {
     val t = tokens
     val running = session.endEpochMs == null
+    val adjusted = session.adjustedSeconds.takeIf { it != 0L }?.let(Durations::signed)
+    val paused = pausedText(session)
     // At large text sizes the pages would be cut off at the end of the times.
     val large = LocalDensity.current.fontScale >= 1.3f
     LogRow(
@@ -557,17 +558,20 @@ fun SessionRow(session: Session, book: Book?, now: Long, day: String? = null, pa
             } else if (book != null) {
                 Text(book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
-                Text("Unassigned", style = Type.body, color = t.inkSecondary)
+                Text("No book", style = Type.body, color = t.inkSecondary)
             }
         },
-        subtitle = formatTimeRange(session.startEpochMs, session.endEpochMs, hours24) + pages?.let { (if (large) "\n" else " · ") + it }.orEmpty(),
-        subtitleLines = if (day == null) 1 else if (large) 3 else 2,
+        subtitle = listOfNotNull(formatTimeRange(session.startEpochMs, session.endEpochMs, hours24), paused, adjusted, pages).joinToString(if (large) "\n" else " · "),
+        subtitleLines = (if (day == null) 1 else if (large) 3 else 2) + (if (large) listOfNotNull(paused, adjusted).size else 0),
         action = if (addPages) "Add pages" else null,
         trailing = Durations.short(History.sessionSeconds(session, now)),
         onClick = onClick,
         trailingAccent = running,
     )
 }
+
+/** "2m paused"; nothing for less than a minute, as the times are in whole minutes too. */
+internal fun pausedText(session: Session): String? = session.pausedSeconds.takeIf { it >= 60 }?.let { "${Durations.short(it)} paused" }
 
 @Composable
 fun AdjustmentRow(adjustment: Adjustment, book: Book?, day: String? = null, onClick: () -> Unit) {

@@ -61,9 +61,9 @@ class CsvTest {
         val adjustments = listOf(Adjustment(1, "2026-12-15", 7, -30, ms(2026, 12, 15, 8, 20)))
         val csv = Export.perSessionCsv(sessions, adjustments, listOf(book), emptyList(), listOf(DailyGoal("2026-12-15", 7200)), 3600, zone)
         assertEquals(
-            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page\n" +
-                "2026-12-15,session,2026-12-15T07:45:00,2026-12-15T08:12:00,1620,7200,\"Sapiens, a brief history\",1,120,150\n" +
-                "2026-12-15,adjustment,2026-12-15T08:20:00,,-30,7200,\"Sapiens, a brief history\",1,,\n",
+            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page,adjusted_seconds,paused_seconds\n" +
+                "2026-12-15,session,2026-12-15T07:45:00,2026-12-15T08:12:00,1620,7200,\"Sapiens, a brief history\",1,120,150,0,0\n" +
+                "2026-12-15,adjustment,2026-12-15T08:20:00,,-30,7200,\"Sapiens, a brief history\",1,,,,\n",
             csv,
         )
     }
@@ -91,6 +91,13 @@ class CsvTest {
         assertEquals("+1m 30s", Durations.signed(90))
     }
 
+    @Test fun theLengthOfASessionIsWithoutBreaksAndWithWhatWasTakenOff() {
+        val s = Session(1, "2026-12-15", null, ms(2026, 12, 15, 7, 0), ms(2026, 12, 15, 7, 45), adjustedSeconds = -30, pausedSeconds = 120)
+        val line = Export.perSessionCsv(listOf(s), emptyList(), emptyList(), emptyList(), emptyList(), 0, zone).lines()[1]
+        assertEquals("2026-12-15,session,2026-12-15T07:00:00,2026-12-15T07:45:00,2550,,,,,,-30,120", line)
+        assertEquals(2550L, Export.dayRows(listOf(s), emptyList(), emptyList(), 0, ms(2026, 12, 16, 12, 0)).single().seconds)
+    }
+
     @Test fun aDayWithoutAGoalLeavesGoalCellsEmpty() {
         val sessions = listOf(Session(1, "2026-12-15", null, ms(2026, 12, 15, 7, 0), ms(2026, 12, 15, 7, 45)))
         // The 16th only has the row written when goals were switched off: nothing to report.
@@ -99,8 +106,8 @@ class CsvTest {
         assertEquals("date,minutes_read,goal_minutes,goal_met\n2026-12-15,45,,\n", Export.perDayCsv(rows))
         assertEquals("Sessions · daily reading\nTue, Dec 15 2026 — 45m\n", Export.perDayText(rows))
         assertEquals(
-            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page\n" +
-                "2026-12-15,session,2026-12-15T07:00:00,2026-12-15T07:45:00,2700,,,,,\n",
+            "date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page,adjusted_seconds,paused_seconds\n" +
+                "2026-12-15,session,2026-12-15T07:00:00,2026-12-15T07:45:00,2700,,,,,,0,0\n",
             Export.perSessionCsv(sessions, emptyList(), emptyList(), emptyList(), goals, 7200, zone),
         )
     }

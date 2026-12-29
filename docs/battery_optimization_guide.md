@@ -26,7 +26,7 @@ Alarms, notifications and the base of a `Chronometer` don't survive these. `Rest
 
 - `updatePeriodMillis` is 0 for every widget: Android never polls them. They are redrawn when something changes, and only the kinds that are placed.
 - The ring and the bars are drawn at exactly the size they are shown, as `ALPHA_8` masks, a quarter of the size of colour bitmaps. The launcher tints them, so changing between dark and light needs no redraw. Unchanged masks come from a cache.
-- The app's own ticking clock runs only while its screen is visible.
+- The app's own ticking clock runs only while its screen is visible. The line on the other screens that says the clock is running changes once a minute.
 
 ## 5. Everything else
 

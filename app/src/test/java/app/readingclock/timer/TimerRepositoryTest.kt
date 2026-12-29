@@ -49,6 +49,7 @@ class TimerRepositoryTest {
         prefs.setResetHour(4)
         prefs.setGoalEnabled(true)
         prefs.setGoalSeconds(3600)
+        prefs.setShortBreakMinutes(5)
         repo = TimerRepository(db, prefs, { now }, { zone })
     }
 
@@ -69,7 +70,7 @@ class TimerRepositoryTest {
         repo.start()
         repo.start() // a second tap changes nothing
         now += 25 * minute
-        val stopped = repo.pause()!!
+        val stopped = repo.pause()!!.session
         assertEquals(listOf(stopped), sessions())
         assertEquals(Session(stopped.id, "2026-12-28", emma, at("2026-12-29T01:00"), at("2026-12-29T01:25")), stopped)
         assertNull(repo.pause())
@@ -87,23 +88,212 @@ class TimerRepositoryTest {
     @Test fun `toggle returns the session it stopped`() = runBlocking {
         assertNull(repo.toggle())
         now += 5 * minute
-        assertEquals(now, repo.toggle()?.endEpochMs)
+        assertEquals(now, repo.toggle()?.session?.endEpochMs)
     }
 
     @Test fun `a clock set back never makes a session of less than nothing`() = runBlocking {
         repo.start()
         now -= 60 * minute
-        val stopped = repo.pause()!!
+        val stopped = repo.pause()!!.session
         assertEquals(stopped.startEpochMs, stopped.endEpochMs)
+        assertEquals("nobody knows how long it was, so it stays", listOf(stopped), sessions())
+    }
+
+    @Test fun `under a minute isn't kept, and Undo puts the same session back`() = runBlocking {
+        val emma = book()
+        prefs.setActiveBookId(emma)
+        val earlier = read("2026-12-28", "2026-12-28T20:00", "2026-12-28T20:30", emma)
+        val before = sessions()
+        repo.start()
+        val id = repo.runningSessionId()!!
+        now += minute - 1
+        val stopped = repo.pause()!!
+        assertEquals(Stopped(Session(id, "2026-12-28", emma, now - minute + 1, now), kept = false), stopped)
+        assertEquals(before, sessions())
+        assertNull(repo.runningSessionId())
+        assertEquals(30 * minute, repo.snapshot().loggedMs)
+        // Also with the clock running again.
+        now += 5_000
+        repo.start()
+        repo.putBack(stopped.session)
+        repo.putBack(stopped.session)
+        assertEquals(stopped.session, db.sessions().get(id))
+        assertEquals(3, sessions().size)
+        assertNotNull(db.sessions().get(earlier))
+        assertNotNull(repo.runningSessionId())
+    }
+
+    @Test fun `a session not kept isn't put back over another, nor on a book that is gone`() = runBlocking {
+        val emma = book()
+        prefs.setActiveBookId(emma)
+        suspend fun slip(): Session { repo.start(); now += 30_000; return repo.pause()!!.session }
+        val over = slip()
+        repo.logSession(now - 10 * minute, now, null, null, null, null)
+        repo.putBack(over)
+        assertEquals(1, sessions().size)
+        now += minute
+        val gone = slip()
+        repo.deleteBook(emma)
+        repo.putBack(gone)
+        assertEquals(gone.copy(bookId = null), db.sessions().get(gone.id))
+    }
+
+    @Test fun `a minute is kept, from wherever it is stopped`() = runBlocking {
+        repo.start()
+        now += minute
+        assertEquals(true, repo.toggle()?.kept)
+        now += 6 * minute
+        repo.toggle()
+        now += minute - 1
+        assertEquals(false, repo.toggle()?.kept)
+        assertEquals(listOf(minute), sessions().map { it.endEpochMs!! - it.startEpochMs })
+    }
+
+    @Test fun `a short one with a page or a step taken is kept, and the day stays right`() = runBlocking {
+        val emma = book()
+        prefs.setActiveBookId(emma)
+        repo.start()
+        val running = sessions().single()
+        now += 20_000
+        repo.editSession(running.id, running.startEpochMs, null, emma, null, null, 12)
+        assertEquals(true, repo.pause()?.kept)
+        now += minute
+        repo.start()
+        now += 40_000
+        repo.step(forward = false)
+        now += 5_000
+        assertEquals(true, repo.pause()?.kept)
+        assertEquals(35_000L, repo.snapshot().loggedMs)
+        now += 6 * minute
+        repo.start()
+        now += 5_000
+        assertEquals("a step before it began doesn't count", false, repo.pause()?.kept)
+    }
+
+    @Test fun `the part after Split here or Read again is never cut off`() = runBlocking {
+        val emma = book()
+        val dune = book("Dune")
+        repo.setActiveBook(emma)
+        repo.start()
+        now += 30 * minute
+        repo.splitAt(repo.setActiveBook(dune)!!)
+        now += 10_000
+        assertEquals(true, repo.pause()?.kept)
+        assertEquals(30 * minute + 10_000, repo.snapshot().loggedMs)
+        now += 5 * minute
+        repo.start()
+        now += 10 * minute
+        repo.finishBook(dune, null)
+        repo.readAgain(dune)
+        now += 10_000
+        assertEquals(true, repo.pause()?.kept)
+        assertEquals(40 * minute + 20_000, repo.snapshot().loggedMs)
+    }
+
+    @Test fun `a slip leaves the question about the session before it`() = runBlocking {
+        prefs.setActiveBookId(book())
+        repo.start()
+        now += 30 * minute
+        val ask = PageAsk.of(repo.pause()!!.session)!!
+        now += 6 * minute
+        repo.start()
+        now += 5_000
+        repo.pause()
+        assertNotNull(repo.sessionToAskAbout(ask))
     }
 
     @Test fun `adjusting never takes a day below zero`() = runBlocking {
         read("2026-12-28", "2026-12-28T20:00", "2026-12-28T20:01", null)
         repo.adjust(-300)
-        assertEquals(listOf(-60L), db.adjustments().all().map { it.deltaSeconds })
+        assertEquals(-60L, sessions().single().adjustedSeconds)
         repo.adjust(-30)
-        assertEquals(1, db.adjustments().all().size)
+        assertEquals(-60L, sessions().single().adjustedSeconds)
         assertEquals(0L, repo.snapshot().loggedMs)
+        assertEquals("no entry of its own any more", 0, db.adjustments().all().size)
+    }
+
+    @Test fun `a step changes the session read now or last, and its times stay`() = runBlocking {
+        val emma = book()
+        val dune = book("Dune")
+        prefs.setActiveBookId(emma)
+        repo.adjust(-30) // nothing to change yet
+        assertEquals(false, repo.snapshot().canStep)
+        repo.start()
+        val id = repo.runningSessionId()!!
+        now += 10 * minute
+        repo.adjust(-30)
+        assertEquals(9 * minute + 30_000, repo.snapshot().readMs(now))
+        repo.pause()
+        repo.adjust(-30)
+        val s = db.sessions().get(id)!!
+        assertEquals(listOf(now - 10 * minute, now, -60L), listOf(s.startEpochMs, s.endEpochMs, s.adjustedSeconds))
+        assertEquals(9 * minute, repo.snapshot().loggedMs)
+        assertEquals(listOf(9 * minute), db.sessions().closedMsByDay("2026-12-01", "2026-12-31").map { it.total })
+        assertEquals(9 * 60L, app.readingclock.domain.History.dayTotals(sessions(), emptyList(), now)["2026-12-28"])
+        repo.setActiveBook(dune)
+        assertEquals(false, repo.snapshot().canStep)
+        repo.adjust(-30)
+        repo.setActiveBook(emma)
+        assertEquals(true, repo.snapshot().canStep)
+        assertEquals(s, db.sessions().get(id))
+    }
+
+    @Test fun `after a short break the same session goes on, and no total jumps`() = runBlocking {
+        prefs.setActiveBookId(book())
+        repo.start()
+        val id = repo.runningSessionId()!!
+        now += 20 * minute
+        repo.pause()
+        for (i in 1..2) {
+            val before = repo.snapshot().loggedMs
+            now += 2 * minute
+            repo.start()
+            assertEquals(id, repo.runningSessionId())
+            assertEquals(before, repo.snapshot().readMs(now))
+            now += 30_000 // a last bit under a minute is part of it
+            assertEquals(true, repo.pause()?.kept)
+        }
+        assertEquals(listOf(240L), sessions().map { it.pausedSeconds })
+        assertEquals(21 * minute, repo.snapshot().loggedMs)
+        // A page noted ends it.
+        repo.notePage(id, null, 40)
+        now += minute
+        repo.start()
+        assertEquals(2, sessions().size)
+    }
+
+    @Test fun `splitting and reading again share out breaks and steps`() = runBlocking {
+        val emma = book()
+        val dune = book("Dune")
+        repo.setActiveBook(emma)
+        repo.start()
+        now += 20 * minute
+        repo.pause()
+        now += 2 * minute
+        repo.start()
+        repo.adjust(-30)
+        val move = repo.setActiveBook(dune)!!
+        now += 10 * minute
+        repo.adjust(-60)
+        val total = repo.snapshot().readMs(now)
+        repo.splitAt(move)
+        assertEquals(total, repo.snapshot().readMs(now))
+        assertEquals(listOf(-30L to 120L, -60L to 0L), sessions().map { it.adjustedSeconds to it.pausedSeconds })
+        repo.finishBook(dune, null)
+        repo.readAgain(dune)
+        assertEquals(total, repo.snapshot().readMs(now))
+        assertEquals(listOf(-30L, -60L, 0L), sessions().map { it.adjustedSeconds })
+    }
+
+    @Test fun `an edit keeps what was taken off, as far as it fits`() = runBlocking {
+        val id = read("2026-12-28", "2026-12-28T20:00", "2026-12-28T20:10", null)
+        repo.adjust(-120)
+        repo.editSession(id, at("2026-12-28T20:00"), at("2026-12-28T20:05"), null, null, null, null)
+        assertEquals(-120L, db.sessions().get(id)?.adjustedSeconds)
+        repo.editSession(id, at("2026-12-28T20:00"), at("2026-12-28T20:01"), null, null, null, null)
+        assertEquals(-60L, db.sessions().get(id)?.adjustedSeconds)
+        repo.editSession(id, at("2026-12-28T20:00"), at("2026-12-28T20:01"), null, null, null, null, adjustedSeconds = 0)
+        assertEquals(minute, repo.snapshot().loggedMs)
     }
 
     @Test fun `adding a page keeps the times, whatever the reset hour and time zone are by now`() = runBlocking {
@@ -313,10 +503,11 @@ class TimerRepositoryTest {
         prefs.setActiveBookId(emma)
         repo.start()
         now += 30 * minute
-        val stopped = repo.toggle()!!
+        val stopped = repo.toggle()!!.session
         val ask = PageAsk.of(stopped)!!
         assertEquals(stopped, repo.sessionToAskAbout(ask))
         prefs.setPageAsk(ask)
+        now += 6 * minute
         repo.start()
         assertNull(repo.sessionToAskAbout(ask))
         repo.deleteSession(repo.runningSessionId()!!)

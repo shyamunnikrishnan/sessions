@@ -66,6 +66,7 @@ internal object WidgetColors {
     val tickMark = ColorProvider(R.color.tick_mark)
     val inkPrimary = ColorProvider(R.color.ink_primary)
     val inkSecondary = ColorProvider(R.color.ink_secondary)
+    val inkDisabled = ColorProvider(R.color.ink_disabled)
 }
 
 internal fun dayNight(day: Int, night: Int): ColorProvider = ColorProvider(day = Color(day), night = Color(night))
@@ -267,11 +268,11 @@ internal fun ControlRow(data: WidgetData, edgeDp: Float, stepWidthDp: Float, fit
         modifier = GlanceModifier.fillMaxWidth().height(TallDimens.CONTROL.dp).padding(horizontal = edgeDp.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepButton("−$step", label, context.getString(R.string.widget_step_back, step), stepWidthDp, tap(context, TimerActions.STEP_BACK))
+        StepButton("−$step", label, context.getString(R.string.widget_step_back, step), data.snapshot.canStep, stepWidthDp, tap(context, TimerActions.STEP_BACK))
         Spacer(GlanceModifier.defaultWeight())
         PlayButton(data.face.running)
         Spacer(GlanceModifier.defaultWeight())
-        StepButton("+$step", label, context.getString(R.string.widget_step_forward, step), stepWidthDp, tap(context, TimerActions.STEP_FORWARD))
+        StepButton("+$step", label, context.getString(R.string.widget_step_forward, step), data.snapshot.canStep, stepWidthDp, tap(context, TimerActions.STEP_FORWARD))
     }
 }
 
@@ -286,14 +287,18 @@ private fun stepLabelSize(context: Context, text: String, widthDp: Float): TextU
 /** How much narrower a step pill is than its target. */
 private const val STEP_INSET = 4f
 
-/** A 48dp-tall target wrapping a 36dp pill. */
+/**
+ * A 48dp-tall target wrapping a 36dp pill. Not [enabled], there is no session to change: it is paler, and a tap
+ * changes nothing but redraws the widget, in case that was out of date.
+ */
 @Composable
-private fun StepButton(label: String, labelSize: TextUnit, description: String, widthDp: Float, action: Action) {
+private fun StepButton(label: String, labelSize: TextUnit, description: String, enabled: Boolean, widthDp: Float, action: Action) {
+    val context = LocalContext.current
     Box(
         modifier = GlanceModifier
             .size(widthDp.dp, TallDimens.CONTROL.dp)
             .clickable(action)
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = if (enabled) description else context.getString(R.string.widget_step_off, description) },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -306,7 +311,7 @@ private fun StepButton(label: String, labelSize: TextUnit, description: String, 
             Text(
                 text = label,
                 maxLines = 1,
-                style = TextStyle(color = WidgetColors.inkSecondary, fontSize = labelSize, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = if (enabled) WidgetColors.inkSecondary else WidgetColors.inkDisabled, fontSize = labelSize, fontWeight = FontWeight.Bold),
             )
         }
     }

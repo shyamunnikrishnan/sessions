@@ -94,23 +94,29 @@ interface SessionDao {
     suspend fun active(): Session?
 
     @Query(
-        "SELECT COALESCE(SUM(end_epoch_ms - start_epoch_ms), 0) FROM sessions " +
+        "SELECT COALESCE(SUM(MAX(end_epoch_ms - start_epoch_ms + (adjusted_seconds - paused_seconds) * 1000, 0)), 0) FROM sessions " +
             "WHERE day_key = :dayKey AND end_epoch_ms IS NOT NULL",
     )
     suspend fun closedMsForDay(dayKey: String): Long
 
     /** Closed-session milliseconds per reading day in [fromKey, toKey]; days with none are absent. */
     @Query(
-        "SELECT day_key, SUM(end_epoch_ms - start_epoch_ms) AS total FROM sessions " +
+        "SELECT day_key, SUM(MAX(end_epoch_ms - start_epoch_ms + (adjusted_seconds - paused_seconds) * 1000, 0)) AS total FROM sessions " +
             "WHERE day_key BETWEEN :fromKey AND :toKey AND end_epoch_ms IS NOT NULL GROUP BY day_key",
     )
     suspend fun closedMsByDay(fromKey: String, toKey: String): List<DayTotal>
+
+    @Query("SELECT * FROM sessions WHERE day_key = :dayKey ORDER BY start_epoch_ms")
+    suspend fun ofDay(dayKey: String): List<Session>
 
     @Query("SELECT * FROM sessions ORDER BY start_epoch_ms")
     suspend fun all(): List<Session>
 
     @Query("SELECT * FROM sessions ORDER BY start_epoch_ms")
     fun observeAll(): Flow<List<Session>>
+
+    @Query("SELECT * FROM sessions ORDER BY start_epoch_ms DESC LIMIT 1")
+    suspend fun last(): Session?
 
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun get(id: Long): Session?

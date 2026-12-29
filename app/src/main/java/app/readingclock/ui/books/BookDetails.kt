@@ -198,7 +198,7 @@ private fun ReadingTime(app: ReadingClockApp, page: BookPage, st: Settings) {
     var typing by remember { mutableStateOf(false) }
     val own = page.basis == TimeBasis.CUSTOM
     val spans = TimeSpan.entries
-    val periods = spans.map { it.label.replaceFirstChar(Char::uppercase) } + "My own hours"
+    val periods = spans.map { it.label.replaceFirstChar(Char::uppercase) } + "Set hours"
     fun pick(basis: TimeBasis = page.basis, span: TimeSpan = st.timeSpan, hours: Int? = st.hoursAWeek) {
         app.appScope.launch { app.prefs.setReadingTime(basis, span, hours) }
     }

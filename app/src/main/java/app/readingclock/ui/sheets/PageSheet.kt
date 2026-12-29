@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +115,9 @@ fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, from: Int,
             book.title, style = Type.bookTitle, color = tokens.inkSecondary,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 8.dp),
         )
+        // With a page noted the session is over; without one, play goes on with it for a few minutes.
+        val settings by app.prefs.settings.collectAsState(initial = null)
+        if (sessionId != null && settings?.shortBreakMinutes != 0) Text("Skip for a short break", style = Type.caption, color = tokens.inkSecondary)
         val pageField: @Composable (Modifier) -> Unit = {
             OutlinedTextField(
                 value = shownPage,
@@ -135,7 +139,7 @@ fun NotePageSheet(app: ReadingClockApp, sessionId: Long?, book: Book, from: Int,
         )
         if (backwards) RangeNote(RangeProblem.BACKWARDS.text(newTotal))
         else if (pageNow != null && newTotal != null && pageNow > newTotal) RangeNote(RangeProblem.PAST_TOTAL.text(newTotal))
-        val question = "Did you start from a different page?"
+        val question = "Started on another page?"
         val askStart = onOtherStart?.let { open -> { open(shownPage.text, total) } }
         // This one comes up by itself, so it keeps a plain way out.
         if (sessionId != null && askStart != null) TextAction(question, askStart, Modifier.padding(top = 8.dp).flushStart())

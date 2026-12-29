@@ -17,17 +17,18 @@ import java.time.ZoneId
 /**
  * The current time, updated every [periodMs] on the period boundary, and only while the screen
  * is started (battery guide section 4). Pass `active = false` to stop ticking, for example while
- * the clock is paused.
+ * the clock is paused. The periods are counted from [from]: with the start of a session, its minutes
+ * change when they are full.
  */
 @Composable
-fun rememberNow(periodMs: Long = 1000, active: Boolean = true): State<Long> {
+fun rememberNow(periodMs: Long = 1000, active: Boolean = true, from: Long = 0): State<Long> {
     val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, periodMs, active) {
+    LaunchedEffect(lifecycle, periodMs, active, from) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now.longValue = System.currentTimeMillis()
             while (active) {
-                delay(periodMs - System.currentTimeMillis() % periodMs)
+                delay(periodMs - Math.floorMod(System.currentTimeMillis() - from, periodMs))
                 now.longValue = System.currentTimeMillis()
             }
         }

@@ -31,13 +31,14 @@ import app.readingclock.ReadingClockApp
 import app.readingclock.data.Book
 import app.readingclock.data.BookStatus
 import app.readingclock.domain.BookTime
-import app.readingclock.domain.DayRules
 import app.readingclock.domain.Durations
 import app.readingclock.domain.GoodreadsLinks
 import app.readingclock.domain.Pages
-import app.readingclock.domain.Reads
+import app.readingclock.domain.Shelf
 import app.readingclock.ui.ARROW_END
 import app.readingclock.ui.ArrowAction
+import app.readingclock.ui.COVERS_ACROSS
+import app.readingclock.ui.CoverRow
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.TextAction
@@ -50,7 +51,7 @@ import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.time.ZoneId
 
-/** Books: those being read, in the order of Today, then the finished and the archived ones. Tapping one opens its page. */
+/** Books: those being read, in the order of Today, then the covers of the finished ones by year, and the archived ones. Tapping one opens its page. */
 @Composable
 fun BooksScreen(
     app: ReadingClockApp,
@@ -69,7 +70,10 @@ fun BooksScreen(
     }
     val byBook = remember(data) { data.sessions.groupBy { it.bookId } }
     val reading = data.books.filter { it.status == BookStatus.READING }
-    val finished = data.books.filter { it.status == BookStatus.FINISHED }.sortedByDescending { Reads.lastFinishMs(it, data.reads) ?: it.createdEpochMs }
+    val finished = remember(data) { Shelf.of(data.books, data.reads, ZoneId.systemDefault(), data.settings.resetHour) }
+    // Three covers to a row at the largest text sizes, so that a title standing in for one can grow a little too.
+    val large = LocalDensity.current.fontScale >= 1.6f
+    val across = if (large) COVERS_ACROSS - 1 else COVERS_ACROSS
     val archived = data.books.filter { it.status == BookStatus.ARCHIVED }
 
     @Composable
@@ -93,9 +97,22 @@ fun BooksScreen(
             item(key = "b${book.id}") { row(i, book, remember(data) { Pages.progress(book, byBook[book.id].orEmpty())?.pageText }) }
         }
         if (finished.isNotEmpty()) item(key = "finished") { SectionHeader("Finished", modifier = Modifier.padding(top = 12.dp)) }
-        finished.forEachIndexed { i, book ->
-            item(key = "b${book.id}") {
-                row(i, book, book.finishedEpochMs?.let { formatLongDay(DayRules.dayKey(it, ZoneId.systemDefault(), data.settings.resetHour)) })
+        finished.forEach { (year, books) ->
+            // Said only in contrast to the years.
+            if (year != null || finished.size > 1) item(key = "year-$year", contentType = "year") {
+                Text(
+                    year?.toString() ?: "No date", style = Type.captionMedium, color = t.inkSecondary,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp).semantics { heading() },
+                )
+            }
+            books.chunked(across).forEachIndexed { i, row ->
+                item(key = "covers-$year-$i", contentType = "covers") {
+                    CoverRow(
+                        row, { it.book },
+                        { (book, day) -> listOfNotNull(book.title, book.author.ifBlank { null }, day?.let { "finished ${formatLongDay(it)}" }).joinToString() },
+                        clickLabel = "Open book", across = across, titleScale = if (large) 1.3f else 1f,
+                    ) { onBook(it.book.id) }
+                }
             }
         }
         if (archived.isNotEmpty()) item(key = "archived") { SectionHeader("Archived", modifier = Modifier.padding(top = 12.dp)) }

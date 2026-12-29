@@ -3,12 +3,10 @@ package app.readingclock.ui.stats
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +32,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
@@ -54,7 +47,8 @@ import app.readingclock.domain.Reads
 import app.readingclock.domain.Stats
 import app.readingclock.domain.TotalPages
 import app.readingclock.ui.BackButton
-import app.readingclock.ui.BookCover
+import app.readingclock.ui.COVERS_ACROSS
+import app.readingclock.ui.CoverRow
 import app.readingclock.ui.DropMenu
 import app.readingclock.ui.Fact
 import app.readingclock.ui.Hairline
@@ -88,8 +82,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
-
-private const val COVERS_ACROSS = 4
 
 /** How many books or authors are listed before "Show all". */
 private const val TOP = 5
@@ -305,7 +297,14 @@ private fun LazyListScope.statsItems(
 
     if (s.finishes.isNotEmpty()) {
         item(key = "covers", contentType = "heading") { SectionTitle("${books(s.finishes.size)} finished") }
-        s.finishes.chunked(COVERS_ACROSS).forEachIndexed { i, row -> item(key = "covers-$i", contentType = "covers") { CoverRow(row, day, onFinish) } }
+        s.finishes.chunked(COVERS_ACROSS).forEachIndexed { i, row ->
+            item(key = "covers-$i", contentType = "covers") {
+                CoverRow(
+                    row, { it.book }, { f -> "${f.book.title}, finished ${day(f.dayKey)}" + if (f.number > 1) ", ${Reads.label(f.number)}" else "" },
+                    clickLabel = "Open summary", onClick = onFinish,
+                )
+            }
+        }
     }
 }
 
@@ -433,32 +432,6 @@ private fun NameRow(name: String, detail: String, seconds: Long, share: Float?, 
                     )
                 }
             }
-        }
-    }
-}
-
-/** Up to four covers side by side; a last row with fewer keeps their size. */
-@Composable
-private fun CoverRow(finishes: List<BookFinish>, day: (String) -> String, onFinish: (BookFinish) -> Unit) {
-    // Part of the picture, and read out below, so a title standing in for a cover doesn't grow with the text size.
-    val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            finishes.forEach { f ->
-                val again = if (f.number > 1) ", ${Reads.label(f.number)}" else ""
-                Box(
-                    Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Open summary") { onFinish(f) }
-                        .semantics { contentDescription = "${f.book.title}, finished ${day(f.dayKey)}$again" },
-                ) {
-                    BookCover(
-                        f.book.title, f.book.spineColor, f.book.coverUrl, Modifier.fillMaxSize().clearAndSetSemantics {},
-                        titleStyle = Type.bookTitle.copy(fontSize = Type.caption.fontSize, lineHeight = Type.caption.lineHeight, hyphens = Hyphens.Auto),
-                        fill = true,
-                    )
-                }
-            }
-            repeat(COVERS_ACROSS - finishes.size) { Box(Modifier.weight(1f)) }
         }
     }
 }

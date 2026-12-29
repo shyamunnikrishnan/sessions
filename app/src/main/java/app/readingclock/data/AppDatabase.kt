@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Book::class, Session::class, Adjustment::class, DailyGoal::class, PastRead::class],
-    version = 7,
+    version = 8,
     exportSchema = true,
     // 2: page progress (books.total_pages, books.start_page, sessions.end_page).
     // 3: reading again (past_reads, sessions.read_id, adjustments.read_id), see MIGRATION_2_3.
@@ -19,6 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // 6: the last page read and the pages skipped (end_page and skipped_pages on books and past_reads), and
     //    what the words cover (books.words_of_part).
     // 7: the page a session began at (sessions.from_page).
+    // 8: time added to a session or taken off it (sessions.adjusted_seconds), and short breaks in it (sessions.paused_seconds).
     autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -84,8 +85,18 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = SQL_6_7.forEach(db::execSQL)
         }
 
+        /** Only adds columns, 0 for every session already here. What was added or taken off by hand before stays in adjustments. */
+        val SQL_7_8 = listOf(
+            "ALTER TABLE `sessions` ADD COLUMN `adjusted_seconds` INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE `sessions` ADD COLUMN `paused_seconds` INTEGER NOT NULL DEFAULT 0",
+        )
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) = SQL_7_8.forEach(db::execSQL)
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "reading_clock.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
     }
 }

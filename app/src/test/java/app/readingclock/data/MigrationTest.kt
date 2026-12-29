@@ -157,6 +157,27 @@ class MigrationTest {
         assertEquals(schema(7).getJSONArray("entities").length(), all.size)
     }
 
+    @Test fun theAdjustedAndPausedSecondsAreOnlyAdded() {
+        // As 1.5 to 1.7 left it, with pages a session began at.
+        val db = filled3().apply {
+            (AppDatabase.SQL_3_4 + AppDatabase.SQL_4_5 + AppDatabase.SQL_5_6 + AppDatabase.SQL_6_7).forEach { run(it) }
+            run("UPDATE sessions SET from_page = 12 WHERE id = 1")
+        }
+        val all = tables + "past_reads"
+        val columns = all.associateWith { t -> db.rows("PRAGMA table_info($t)").joinToString { it[1] as String } }
+        fun contents() = all.associateWith { t -> db.rows("SELECT ${columns[t]} FROM $t ORDER BY 1") }
+        val before = contents()
+        assertEquals(listOf(2, 3, 2, 2, 2), all.map { before.getValue(it).size })
+        AppDatabase.SQL_7_8.forEach { db.run(it) }
+        assertEquals(before, contents())
+        assertEquals(listOf(listOf(0, 0, 3)), db.rows("SELECT SUM(adjusted_seconds), SUM(paused_seconds), COUNT(adjusted_seconds) FROM sessions"))
+        val fresh = create(8)
+        for (table in all) for (pragma in listOf("table_info", "foreign_key_list", "index_list")) {
+            assertEquals("$pragma of $table", fresh.rows("PRAGMA $pragma($table)"), db.rows("PRAGMA $pragma($table)"))
+        }
+        assertEquals(schema(8).getJSONArray("entities").length(), all.size)
+    }
+
     @Test fun deletingABookKeepsItsTimeAndDropsItsReads() {
         val db = filled().apply { migrate() }
         db.run("INSERT INTO past_reads VALUES (1, 1, 10, 20, 12)")

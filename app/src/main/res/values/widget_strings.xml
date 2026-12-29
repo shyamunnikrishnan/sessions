@@ -16,5 +16,6 @@
     <string name="widget_pause">Pause</string>
     <string name="widget_step_back">Take off %1$s</string>
     <string name="widget_step_forward">Add %1$s</string>
+    <string name="widget_step_off">%1$s, not available</string>
     <string name="widget_week">Last 7 days</string>
 </resources>

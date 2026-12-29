@@ -33,7 +33,7 @@ class BackupTest {
             accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
             quietWhileReading = true,
             paceFrom = PaceFrom.LAST_200, readingSpeed = 260, ownReadingSpeed = true,
-            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, hoursAWeek = 9, showUsualSpeed = true, usualLine = UsualLine.SO_FAR, paceInWords = true,
+            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, hoursAWeek = 9, showUsualSpeed = true, usualLine = UsualLine.SO_FAR, paceInWords = true, shortBreakMinutes = 10,
         ),
         books = listOf(
             Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de", 400_000, endPage = 740, skippedPages = "120-164,200-210", wordsOfPart = true),
@@ -41,7 +41,7 @@ class BackupTest {
             Book(12, "No cover", spineColor = "#000000", status = BookStatus.ARCHIVED, createdEpochMs = 5),
         ),
         sessions = listOf(
-            Session(3, "2026-12-20", 7, 10_000, 20_000, 55),
+            Session(3, "2026-12-20", 7, 10_000, 20_000, 55, adjustedSeconds = -4, pausedSeconds = 3),
             Session(40, "2026-12-21", null, 30_000, 40_000),
             Session(41, "2025-01-02", 7, 1_000, 2_000, 300, readId = 4, fromPage = 280),
         ),
@@ -59,9 +59,9 @@ class BackupTest {
         optJSONArray("past_reads")?.let { rows -> repeat(rows.length()) { rows.getJSONObject(it).apply { remove("end_page"); remove("skipped_pages") } } }
     }
 
-    private fun JSONObject.withoutFrom() = getJSONArray("sessions").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("from_page") } }
+    private fun JSONObject.withoutFrom() = getJSONArray("sessions").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).remove("from_page"); rows.getJSONObject(it).remove("adjusted_seconds"); rows.getJSONObject(it).remove("paused_seconds") } }
 
-    private fun List<Session>.withoutFrom() = map { it.copy(fromPage = null) }
+    private fun List<Session>.withoutFrom() = map { it.copy(fromPage = null, adjustedSeconds = 0, pausedSeconds = 0) }
 
     /** The file as 0.7 to 0.11 wrote it. */
     private fun version1(): String = edited {
@@ -116,14 +116,14 @@ class BackupTest {
     @Test fun backupsFromBeforeReadingAgainHaveOneReadPerBook() {
         val old = BackupFormat.decode(version1())
         assertEquals(
-            data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = emptyList(), sessions = data.sessions.map { it.copy(readId = null, fromPage = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
+            data.copy(books = data.books.map { it.copy(language = null, wordCount = null, endPage = null, skippedPages = null, wordsOfPart = false) }, reads = emptyList(), sessions = data.sessions.withoutFrom().map { it.copy(readId = null) }, adjustments = data.adjustments.map { it.copy(readId = null) }),
             old,
         )
     }
 
     /** An app that knows only version 1 must refuse this file rather than add the reads together. */
     @Test fun readsRaiseTheVersion() {
-        assertEquals(5, JSONObject(BackupFormat.encode(data)).getInt("version"))
+        assertEquals(6, JSONObject(BackupFormat.encode(data)).getInt("version"))
         assertTrue(BackupFormat.encode(data) != BackupFormat.encode(data.copy(reads = data.reads.map { it.copy(finishedEpochMs = 1) })))
     }
 
@@ -171,6 +171,24 @@ class BackupTest {
     @Test fun backupsFromBeforeFromPagesKeepEverythingElse() {
         val old = BackupFormat.decode(edited { put("version", 4); withoutFrom() })
         assertEquals(data.copy(sessions = data.sessions.withoutFrom()), old)
+    }
+
+    /** The file as 1.5 to 1.7 wrote it. */
+    @Test fun backupsFromBeforeAdjustedSessionsKeepEverythingElse() {
+        val old = BackupFormat.decode(edited { put("version", 5); getJSONArray("sessions").let { rows -> repeat(rows.length()) { rows.getJSONObject(it).apply { remove("adjusted_seconds"); remove("paused_seconds") } } } })
+        assertEquals(data.copy(sessions = data.sessions.map { it.copy(adjustedSeconds = 0, pausedSeconds = 0) }), old)
+    }
+
+    @Test fun backupsFromBeforeShortBreaksGetTheUsualFiveMinutes() {
+        fun read(change: JSONObject.() -> Unit) = BackupFormat.decode(edited { getJSONObject("settings").change() }).settings.shortBreakMinutes
+        assertEquals(5, read { remove("short_break_minutes") })
+        assertEquals("one this version doesn't offer", 5, read { put("short_break_minutes", 7) })
+        assertEquals(0, read { put("short_break_minutes", 0) })
+    }
+
+    @Test fun noMoreIsTakenOffThanASessionIsLong() {
+        val old = BackupFormat.decode(edited { getJSONArray("sessions").getJSONObject(0).put("adjusted_seconds", -500).put("paused_seconds", 4) })
+        assertEquals(-6L to 4L, old.sessions.first().let { it.adjustedSeconds to it.pausedSeconds })
     }
 
     @Test fun choicesThisVersionDoesNotKnowFallBack() {

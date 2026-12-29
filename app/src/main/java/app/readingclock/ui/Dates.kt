@@ -78,6 +78,14 @@ fun ofDays(some: Int, days: Int): String = "%,d of %,d %s".format(Locale.US, som
 fun formatHourShort(hour: Int, hours24: Boolean): String =
     if (hours24) formatHour(hour, true) else "${if (hour % 12 == 0) 12 else hour % 12} ${if (hour % 24 < 12) "AM" else "PM"}"
 
+/** The hour from [hour] on: "9 to 10 PM", "11 AM to 12 PM", or "21:00 to 22:00" */
+fun formatHourSpan(hour: Int, hours24: Boolean): String {
+    val from = formatHourShort(hour, hours24)
+    val to = formatHourShort((hour + 1) % 24, hours24)
+    val sameHalf = !hours24 && hour / 12 == (hour + 1) % 24 / 12
+    return "${if (sameHalf) from.substringBefore(' ') else from} to $to"
+}
+
 /** "4:00 AM", "12:00 AM", or "04:00", "00:00" */
 fun formatHour(hour: Int, hours24: Boolean): String {
     if (hours24) return "%02d:00".format(Locale.US, hour % 24)

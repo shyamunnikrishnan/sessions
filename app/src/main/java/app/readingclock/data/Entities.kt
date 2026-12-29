@@ -101,8 +101,13 @@ data class Session(
     @ColumnInfo(name = "read_id") val readId: Long? = null,
     /** Page it began at, if the user said so. Null = where the reader was. Read it through PageTrail. */
     @ColumnInfo(name = "from_page") val fromPage: Int? = null,
+    /** Taken off (negative) or added with −30s and +30s. The start and end stay true. Read the length through SessionLength. */
+    @ColumnInfo(name = "adjusted_seconds", defaultValue = "0") val adjustedSeconds: Long = 0,
+    /** Short breaks after which the same session went on ([app.readingclock.domain.ShortBreak]). Not part of its length. */
+    @ColumnInfo(name = "paused_seconds", defaultValue = "0") val pausedSeconds: Long = 0,
 )
 
+/** Time added to a day or taken off it, from before 2.0. Since then it belongs to a session: [Session.adjustedSeconds]. */
 @Entity(
     tableName = "adjustments",
     foreignKeys = [

@@ -29,6 +29,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 
 **The clock**
 - Start, pause and adjust it from the app, a widget or the notification. They always agree.
+- Interrupted? Press play again within a few minutes and the same session goes on, without the break.
 - Count down to a daily goal, or simply count up. Goals are optional.
 - Turn on Do Not Disturb while you read, if you like. It goes off again when you stop.
 - Your day can end later than midnight, so late-night reading counts for the right day.
@@ -39,7 +40,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 
 **Your books**
 - Search [Open Library](https://openlibrary.org), add a book by hand, or import your currently-reading shelf from a Goodreads export.
-- All of them in one tab: the ones you're reading, finished and archived.
+- All of them in one tab: the ones you're reading, the covers of those you finished, year by year, and archived ones.
 - Use a found cover, a photo of your own copy, or a spine colour.
 - Read a book again without losing the first time.
 
@@ -58,7 +59,7 @@ Tap play when you open your book and pause when you put it down. Sessions keeps 
 - Share a finished book, a month, a year or all time as a picture, made on your phone. A book can stand on the colour of its cover, and a year can be shown without its covers.
 
 **Your data stays yours**
-- Save everything to one file, or let the app save a weekly copy to a folder you choose.
+- Save everything to one file, or let the app save a weekly copy to a folder you choose. A restore can be undone for a week.
 - Export your days and sessions as CSV.
 
 It follows your light or dark theme, works with large text, and has one accent colour: orange, another you pick, or one that follows the book you're reading.

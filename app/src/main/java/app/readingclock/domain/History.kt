@@ -24,9 +24,6 @@ data class WeekSummary(
     val bestSeconds: Long,
 )
 
-/** [goalDays] is how many of the last [windowDays] days had a goal; the rest are neither met nor missed. */
-data class Consistency(val metDays: Int, val goalDays: Int, val windowDays: Int, val currentStreak: Int)
-
 data class BookTotal(val book: Book, val seconds: Long, val activeDays: Int)
 
 /**
@@ -35,8 +32,7 @@ data class BookTotal(val book: Book, val seconds: Long, val activeDays: Int)
  */
 object History {
 
-    fun sessionSeconds(session: Session, nowEpochMs: Long): Long =
-        ((session.endEpochMs ?: nowEpochMs) - session.startEpochMs).coerceAtLeast(0) / 1000
+    fun sessionSeconds(session: Session, nowEpochMs: Long): Long = session.lengthMs(nowEpochMs) / 1000
 
     /** Effective seconds per day: sessions plus adjustments, never below zero. */
     fun dayTotals(sessions: List<Session>, adjustments: List<Adjustment>, nowEpochMs: Long): Map<String, Long> {
@@ -74,37 +70,6 @@ object History {
             averageSeconds = total / days.size,
             bestSeconds = days.maxOf { it.seconds },
         )
-    }
-
-    /**
-     * Days met in the last [window] days ending today, and the current streak. Today only adds
-     * to the streak once met; an unfinished today never breaks it. A day without a goal is
-     * passed over: it neither adds to the streak nor breaks it.
-     */
-    fun consistency(
-        todayKey: String,
-        totals: Map<String, Long>,
-        goals: Map<String, Long>,
-        fallbackGoal: Long,
-        window: Int = 14,
-    ): Consistency {
-        val today = LocalDate.parse(todayKey)
-        fun stat(day: LocalDate): DayStat {
-            val key = day.toString()
-            return DayStat(key, totals[key] ?: 0, goalFor(key, goals, fallbackGoal))
-        }
-        val recent = (0 until window).map { stat(today.minusDays(it.toLong())) }
-
-        var streak = if (recent.firstOrNull()?.met == true) 1 else 0
-        // No day before the first logged one can be met, so the walk back ends there.
-        val first = totals.keys.minOrNull()?.let(LocalDate::parse) ?: today
-        var day = today.minusDays(1)
-        while (day >= first) {
-            val s = stat(day)
-            if (s.met) streak++ else if (s.hasGoal) break
-            day = day.minusDays(1)
-        }
-        return Consistency(recent.count { it.met }, recent.count { it.hasGoal }, window, streak)
     }
 
     /** Time per book, all its reads together, most read first. Books with no time still appear, at the end. */

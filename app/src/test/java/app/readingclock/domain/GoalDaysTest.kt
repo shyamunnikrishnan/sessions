@@ -19,34 +19,29 @@ class GoalDaysTest {
         fun on(today: String) = GoalDays.of(list(), today, setting)
     }
 
-    private fun consistency(s: Store, today: String, totals: Map<String, Long>) =
-        s.on(today).let { History.consistency(today, totals, it.byDay, it.before) }
-
-    @Test fun twoWeeksWithoutGoalsDoNotBreakTheStreak() {
+    @Test fun daysWhileGoalsWereOffHaveNone() {
         val s = Store(goal)
         s.read("2026-12-01"); s.read("2026-12-02")
-        val totals = mapOf("2026-12-01" to goal, "2026-12-02" to goal)
         s.change("2026-12-03", 0)
         // Nothing read, so nothing stored, until goals come back.
         s.change("2026-12-17", goal)
-        val c = consistency(s, "2026-12-17", totals)
-        assertEquals(2, c.currentStreak)
-        assertEquals(1, c.goalDays)
-        assertEquals(0L, s.on("2026-12-17").byDay["2026-12-10"])
-        assertEquals(goal, s.on("2026-12-17").byDay["2026-12-17"])
+        val days = s.on("2026-12-17").byDay
+        assertEquals(goal, days["2026-12-02"])
+        assertEquals(0L, days["2026-12-03"])
+        assertEquals(0L, days["2026-12-10"])
+        assertEquals(0L, days["2026-12-16"])
+        assertEquals(goal, days["2026-12-17"])
     }
 
     @Test fun switchingGoalsOffKeepsMissedDaysMissed() {
         val s = Store(goal)
         s.read("2026-12-01"); s.read("2026-12-05")
-        val totals = mapOf("2026-12-01" to goal, "2026-12-05" to goal)
-        assertEquals(1, consistency(s, "2026-12-06", totals).currentStreak)
         s.change("2026-12-06", 0)
         // The 2nd to 4th had a goal and were missed: still so, both while off and after.
-        assertEquals(1, consistency(s, "2026-12-06", totals).currentStreak)
-        assertEquals(goal, s.on("2026-12-06").byDay["2026-12-03"])
+        listOf("2026-12-02", "2026-12-03", "2026-12-04").forEach { assertEquals(it, goal, s.on("2026-12-06").byDay[it]) }
         s.change("2026-12-08", goal)
-        assertEquals(1, consistency(s, "2026-12-08", totals).currentStreak)
+        listOf("2026-12-02", "2026-12-03", "2026-12-04").forEach { assertEquals(it, goal, s.on("2026-12-08").byDay[it]) }
+        assertEquals(0L, s.on("2026-12-08").byDay["2026-12-07"])
     }
 
     @Test fun aNewAmountLeavesUnreadDaysAsTheyWere() {

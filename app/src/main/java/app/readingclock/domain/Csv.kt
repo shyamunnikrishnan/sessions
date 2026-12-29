@@ -101,12 +101,13 @@ object Export {
     }
 
     /**
-     * `date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page`, sessions and
+     * `date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page,adjusted_seconds,paused_seconds`, sessions and
      * adjustments in time order. A running session is left out until it is paused.
      * Adjustments have no end time; their start time is when they were made. `goal_seconds` is
      * empty on a day without a goal. `read` is 1 for the first read of the book, 2 for the second and
      * so on, and empty without a book. `to_page` is the page noted, and `from_page` is only there when the
-     * session began somewhere else than where the reader was.
+     * session began somewhere else than where the reader was. `adjusted_seconds` is what was added to a session or taken
+     * off it by hand, `paused_seconds` the short breaks in it; `duration_seconds` has both in it already.
      */
     fun perSessionCsv(
         sessions: List<Session>,
@@ -129,11 +130,11 @@ object Export {
                 s.startEpochMs,
                 listOf(
                     s.dayKey, "session", time(s.startEpochMs), time(s.endEpochMs!!),
-                    ((s.endEpochMs - s.startEpochMs).coerceAtLeast(0) / 1000).toString(),
+                    History.sessionSeconds(s, 0).toString(),
                     goal(s.dayKey),
                     s.bookId?.let { titles[it] }.orEmpty(),
                     s.bookId?.let { numbers[it to s.readId] }.orEmpty(),
-                    s.fromPage?.toString().orEmpty(), s.endPage?.toString().orEmpty(),
+                    s.fromPage?.toString().orEmpty(), s.endPage?.toString().orEmpty(), s.adjustedSeconds.toString(), s.pausedSeconds.toString(),
                 ),
             )
         }
@@ -146,12 +147,12 @@ object Export {
                     goal(a.dayKey),
                     a.bookId?.let { titles[it] }.orEmpty(),
                     a.bookId?.let { numbers[it to a.readId] }.orEmpty(),
-                    "", "",
+                    "", "", "", "",
                 ),
             )
         }
         return buildString {
-            append("date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page\n")
+            append("date,type,start_time,end_time,duration_seconds,goal_seconds,book_title,read,from_page,to_page,adjusted_seconds,paused_seconds\n")
             rows.sortedBy { it.sortMs }.forEach { append(Csv.line(it.fields)).append('\n') }
         }
     }

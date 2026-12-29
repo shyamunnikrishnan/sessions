@@ -27,6 +27,7 @@ import app.readingclock.data.Book
 import app.readingclock.data.Session
 import app.readingclock.domain.Durations
 import app.readingclock.domain.Finishing
+import app.readingclock.domain.History
 import app.readingclock.domain.PageRange
 import app.readingclock.domain.RangeProblem
 import app.readingclock.domain.SessionPages
@@ -84,7 +85,7 @@ fun FinishSheet(book: Book, sessions: List<Session>, range: PageRange, reached: 
             val first = line.sessions.first()
             Text(
                 if (line.sessions.size == 1) "${formatDayHeader(first.dayKey)} · ${formatTimeRange(first.startEpochMs, first.endEpochMs, hours24)}"
-                else "${line.sessions.size} sessions · ${Durations.short(line.sessions.sumOf { (it.endEpochMs!! - it.startEpochMs) / 1000 })}",
+                else "${line.sessions.size} sessions · ${Durations.short(line.sessions.sumOf { History.sessionSeconds(it, 0) })}",
                 style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(top = 8.dp),
             )
             PagePair(

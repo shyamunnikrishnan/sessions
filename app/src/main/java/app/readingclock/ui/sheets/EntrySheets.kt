@@ -58,6 +58,8 @@ import app.readingclock.domain.PageTrail
 import app.readingclock.domain.PickedTimes
 import app.readingclock.domain.RangeProblem
 import app.readingclock.domain.Reads
+import app.readingclock.domain.fitted
+import app.readingclock.domain.lengthMs
 import app.readingclock.timer.ReadingNotification
 import app.readingclock.timer.TimerRepository
 import app.readingclock.ui.Pill
@@ -72,6 +74,7 @@ import app.readingclock.ui.formatTimeRange
 import app.readingclock.ui.hours24
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
+import app.readingclock.ui.today.pausedText
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -149,7 +152,7 @@ private val FIELD = RoundedCornerShape(8.dp)
 
 private val minuteSteps = listOf("−5m" to -5 * MINUTE, "−1m" to -MINUTE, "+1m" to MINUTE, "+5m" to 5 * MINUTE)
 
-/** Book choice: "Unassigned" plus the given books, titles in Newsreader. */
+/** Book choice: "No book" plus the given books, titles in Newsreader. */
 @Composable
 fun BookChooser(books: List<Book>, selected: Long?, onSelect: (Long?) -> Unit) {
     val t = tokens
@@ -167,7 +170,7 @@ fun BookChooser(books: List<Book>, selected: Long?, onSelect: (Long?) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(start = SHEET_MARGIN, end = SHEET_MARGIN, bottom = 8.dp),
     ) {
-        item { BookChip(null, "Unassigned", selected == null) { onSelect(null) } }
+        item { BookChip(null, "No book", selected == null) { onSelect(null) } }
         items(books, key = { it.id }) { b -> BookChip(b, b.title, selected == b.id) { onSelect(b.id) } }
     }
 }
@@ -279,6 +282,7 @@ fun EditSessionSheet(
     past: List<PastRead>,
     sessions: List<Session>,
     resetHour: Int,
+    stepSeconds: Long,
     toPages: Boolean = false,
     onDismiss: () -> Unit,
 ) {
@@ -301,6 +305,11 @@ fun EditSessionSheet(
     val zone = remember { ZoneId.systemDefault() }
     val earliest = remember { minOf(DayRules.dayStartEpochMs(session.dayKey, zone, resetHour), session.startEpochMs) }
     var picking by remember { mutableStateOf<String?>(null) }
+    var typedAdjusted by remember { mutableStateOf<Long?>(null) }
+    /** As it would be saved: no more taken off than the times allow. */
+    fun fitted(adjusted: Long) = session.copy(startEpochMs = start, endEpochMs = if (running) null else end, adjustedSeconds = adjusted).fitted(System.currentTimeMillis())
+    val shown = fitted(typedAdjusted ?: session.adjustedSeconds)
+    val adjusted = shown.adjustedSeconds
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle(if (running) "Edit running session" else "Edit session")
         StepperRow("Start", formatTime(start, hours24), { d ->
@@ -310,12 +319,16 @@ fun EditSessionSheet(
         if (!running) StepperRow("End", formatTime(end, hours24), { d ->
             end = (end + d).coerceAtMost(System.currentTimeMillis()).coerceAtLeast(start)
         }, onValue = { picking = END })
+        // Only for a session that has some: on any other the times do the same.
+        if (session.adjustedSeconds != 0L) ReadingNotification.formatStep(stepSeconds).let { step ->
+            StepperRow("Adjusted", if (adjusted == 0L) "None" else Durations.signed(adjusted), { d -> typedAdjusted = fitted(adjusted + d).adjustedSeconds }, steps = listOf("−$step" to -stepSeconds, "+$step" to stepSeconds))
+        }
         Text(
             when {
                 endsFirst -> "Ends before it starts"
-                toCome -> if (running) "Starts ${formatTime(start, hours24)}, which is still to come" else "Ends ${formatTime(end, hours24)}, which is still to come"
+                toCome -> if (running) "${formatTime(start, hours24)} is still to come" else "${formatTime(end, hours24)} is still to come"
                 running -> "Still running · pause to set an end time"
-                else -> "Duration ${Durations.short((end - start) / 1000)}"
+                else -> listOfNotNull("Duration ${Durations.short(shown.lengthMs(end) / 1000)}", pausedText(shown)).joinToString()
             },
             style = Type.caption, color = if (endsFirst || toCome) tokens.accent else tokens.inkSecondary,
         )
@@ -345,7 +358,7 @@ fun EditSessionSheet(
             val endPage = if (bookId == null) null else page.toIntOrNull()
             // One that was stored stays until it is changed, also when it is where the reader left off by now.
             val fromPage = if (bookId == null) null else if (from == storedFrom) session.fromPage else fromPageOf(from, usual)
-            app.clockChange { editSession(session.id, startAt, endAt, bookId, readId, fromPage, endPage) }
+            app.clockChange { editSession(session.id, startAt, endAt, bookId, readId, fromPage, endPage, typedAdjusted) }
             onDismiss()
         }
     }
@@ -446,7 +459,7 @@ fun LogSessionSheet(
         StepperRow("Start", formatTime(start, hours24), { d -> start = (start + d).coerceAtMost(minOf(now, dayEnd) - MINUTE).coerceAtLeast(dayStart) }, onValue = { picking = true })
         StepperRow("Length", Durations.short(duration / 1000), { d -> duration = (duration + d).coerceAtLeast(MINUTE) })
         Text(
-            if (end > now) "Ends ${formatTime(end, hours24)}, which is still to come" else "Ends ${formatTime(end, hours24)}",
+            if (end > now) "${formatTime(end, hours24)} is still to come" else "Ends ${formatTime(end, hours24)}",
             style = Type.caption,
             color = if (end > now) tokens.accent else tokens.inkSecondary,
         )

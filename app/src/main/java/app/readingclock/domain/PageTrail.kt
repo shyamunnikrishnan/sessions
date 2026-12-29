@@ -24,8 +24,6 @@ class WaitingTime(val sessions: List<Session>, val from: Int?, val to: Int?) {
 /** Where the reader was, at the end of [session], the furthest they had got. */
 class ReachedPage(val session: Session, val page: Int)
 
-internal fun Session.lengthMs(): Long = ((endEpochMs ?: startEpochMs) - startEpochMs).coerceAtLeast(0)
-
 /**
  * What the finished sessions of one read say about its pages, in the order they happened. Everything
  * about pages is worked out from this.

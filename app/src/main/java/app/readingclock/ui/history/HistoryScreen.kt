@@ -109,8 +109,8 @@ private val monthLabel = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 
 /**
  * History: Week (the default) and Month, each with a summary, its days, and under them the books read in
- * them. A week has a line for each day, a month a calendar; a tap on a day shows its sessions. Week also has the consistency line, the only place streaks
- * appear. Month opens the month's report. "Detailed stats" opens Stats, with years and all time, which
+ * them. A week has a line for each day, a month a calendar; a tap on a day shows its sessions.
+ * Month opens the month's report. "Stats" opens Stats, with years and all time, which
  * takes the place of History until [onStats] is told otherwise.
  */
 @Composable
@@ -218,17 +218,10 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
         item {
             if (range == Range.WEEK) {
                 Summary(week.goalsMet, week.goalDays, week.daysRead, 7, week.totalSeconds, week.averageSeconds, week.bestSeconds)
-                val c = data.consistency
-                // With goals switched off there are no goal days, so no line.
-                val line = if (c.goalDays == 0) null else {
-                    (if (c.goalDays == c.windowDays) "${c.metDays} of ${c.windowDays} days met" else "${c.metDays} of ${c.goalDays} goal days met") +
-                        if (c.currentStreak == 0) "" else " · ${c.currentStreak}-day streak"
-                }
-                StatsLink(line) { onStats(true) }
             } else {
                 Summary(month.goalsMet, month.goalDays, month.daysRead, month.countedDays, month.totalSeconds, month.averageSeconds, month.bestSeconds)
-                StatsLink(null) { onStats(true) }
             }
+            StatsLink { onStats(true) }
             Hairline()
         }
         val day = pickedDay?.takeIf { range == Range.MONTH }?.let { key -> month.days.firstOrNull { it.dayKey == key } }
@@ -289,7 +282,7 @@ fun HistoryScreen(app: ReadingClockApp, statsOpen: Boolean, onStats: (Boolean) -
 internal fun EditEntrySheet(app: ReadingClockApp, entry: Any?, data: HistoryData, toPages: Boolean = false, onDismiss: () -> Unit) {
     val reading = data.books.filter { it.status == BookStatus.READING }
     when (entry) {
-        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.books, data.reads, data.sessions, data.settings.resetHour, toPages, onDismiss)
+        is Session -> EditSessionSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.books, data.reads, data.sessions, data.settings.resetHour, data.settings.stepSeconds, toPages, onDismiss)
         is Adjustment -> EditAdjustmentSheet(app, entry, choosableBooks(reading, data.books, entry.bookId), data.reads, data.settings.stepSeconds, onDismiss)
         else -> {}
     }
@@ -327,16 +320,11 @@ private fun PeriodBookRow(part: TimePart) {
     }
 }
 
-/** "Detailed stats" at the end of the row under the four figures, after [line] if there is one. */
+/** "Stats", at the right under the four figures. */
 @Composable
-private fun StatsLink(line: String?, onClick: () -> Unit) {
-    val t = tokens
-    if (line != null && LocalDensity.current.fontScale >= 1.3f) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Text(line, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(top = 8.dp))
-        ArrowAction("Detailed stats", onClick, Modifier.flushStart())
-    } else Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = ARROW_END), verticalAlignment = Alignment.CenterVertically) {
-        Text(line.orEmpty(), style = Type.caption, color = t.inkSecondary, modifier = Modifier.weight(1f))
-        ArrowAction("Detailed stats", onClick)
+private fun StatsLink(onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = ARROW_END), horizontalArrangement = Arrangement.End) {
+        ArrowAction("Stats", onClick)
     }
 }
 
@@ -360,7 +348,7 @@ internal fun BookTimeRow(book: Book?, seconds: Long, activeDays: Int, status: St
 
 /**
  * A cover, title and [details], with [trailing] on the right, or below them at large text sizes.
- * Without a [book] it says [name], or "Unassigned", in line with the titles of the rows around it.
+ * Without a [book] it says [name], or "No book", in line with the titles of the rows around it.
  * [mark] shows the colour that stands for the book, and [inPlace] stands where its cover would be.
  */
 @Composable
@@ -385,7 +373,7 @@ internal fun BookRow(book: Book?, details: List<String>, status: String? = null,
         if (mark) BookMark(book, Modifier.padding(start = 12.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             if (book == null) {
-                Text(name ?: "Unassigned", style = Type.body, color = if (name == null) t.inkSecondary else t.inkPrimary)
+                Text(name ?: "No book", style = Type.body, color = if (name == null) t.inkSecondary else t.inkPrimary)
             } else {
                 Text(book.title, style = Type.bookTitle, color = t.inkPrimary, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
             }
@@ -479,7 +467,8 @@ internal fun MetricRow(content: @Composable RowScope.() -> Unit) {
 @Composable
 internal fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
     // One thing to a screen reader: a figure says nothing without its label.
-    Column(modifier.semantics(mergeDescendants = true) {}) {
+    // The space keeps two figures apart at large text sizes.
+    Column(modifier.padding(end = 12.dp).semantics(mergeDescendants = true) {}) {
         Text(value, style = Type.heading, color = tokens.inkPrimary)
         Text(label, style = Type.caption, color = tokens.inkSecondary)
     }

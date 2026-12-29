@@ -52,5 +52,10 @@ class DatesTest {
         assertEquals("00:00", formatHour(0, true))
         assertEquals("9 PM", formatHourShort(21, false))
         assertEquals("21:00", formatHourShort(21, true))
+        assertEquals("9 to 10 PM", formatHourSpan(21, false))
+        assertEquals("11 AM to 12 PM", formatHourSpan(11, false))
+        assertEquals("11 PM to 12 AM", formatHourSpan(23, false))
+        assertEquals("12 to 1 AM", formatHourSpan(0, false))
+        assertEquals("23:00 to 00:00", formatHourSpan(23, true))
     }
 }

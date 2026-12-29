@@ -93,6 +93,8 @@ data class Settings(
     val usualLine: UsualLine = UsualLine.AHEAD,
     /** Pace through a book in words a minute, where its words are known, rather than pages an hour. */
     val paceInWords: Boolean = false,
+    /** Play within this long after a pause goes on with the same session; 0 = always a new one. One of [SHORT_BREAKS]. */
+    val shortBreakMinutes: Int = DEFAULT_SHORT_BREAK_MIN,
 ) {
     /** The goal to store for a new day: 0 when goals are off. */
     val effectiveGoalSeconds: Long get() = if (goalEnabled) goalSeconds else 0L
@@ -108,6 +110,8 @@ data class Settings(
         const val MIN_TIME_LEFT_AFTER_MIN = 30
         /** What can be picked for [hoursAWeek]. */
         val HOURS_A_WEEK = 1..99
+        const val DEFAULT_SHORT_BREAK_MIN = 5
+        val SHORT_BREAKS = listOf(0, 2, 5, 10)
     }
 }
 
@@ -151,6 +155,7 @@ class AppPrefs(private val context: Context) {
         val quietOn = booleanPreferencesKey("quiet_on")
         val askSession = longPreferencesKey("page_ask_session")
         val askEnd = longPreferencesKey("page_ask_end")
+        val notificationsAsked = booleanPreferencesKey("notifications_asked")
     }
 
     private object Keys {
@@ -177,6 +182,7 @@ class AppPrefs(private val context: Context) {
         val showUsualSpeed = booleanPreferencesKey("show_usual_speed")
         val usualLine = stringPreferencesKey("usual_line")
         val paceInWords = booleanPreferencesKey("pace_in_words")
+        val shortBreak = intPreferencesKey("short_break_minutes")
         val pagesHintClosedDay = stringPreferencesKey("pages_hint_closed_day")
         val speedTold = booleanPreferencesKey("speed_told")
         val isbnsWithoutPages = stringSetPreferencesKey("isbns_without_pages")
@@ -215,6 +221,7 @@ class AppPrefs(private val context: Context) {
     suspend fun setShowUsualSpeed(on: Boolean) = edit { it[Keys.showUsualSpeed] = on }
     suspend fun setUsualLine(line: UsualLine) = edit { it[Keys.usualLine] = line.name }
     suspend fun setPaceInWords(on: Boolean) = edit { it[Keys.paceInWords] = on }
+    suspend fun setShortBreakMinutes(value: Int) = edit { it[Keys.shortBreak] = value }
     suspend fun setReadingTime(basis: TimeBasis, span: TimeSpan, hoursAWeek: Int?) = edit {
         it[Keys.timeBasis] = basis.name
         it[Keys.timeSpan] = span.name
@@ -269,6 +276,13 @@ class AppPrefs(private val context: Context) {
                 it[PhoneKeys.askEnd] = ask.endEpochMs
             }
         }
+    }
+
+    /** Whether the app has asked for Android's notification permission. It does so once. In no backup. */
+    suspend fun notificationsAsked(): Boolean = phone.data.first()[PhoneKeys.notificationsAsked] ?: false
+
+    suspend fun setNotificationsAsked() {
+        phone.edit { it[PhoneKeys.notificationsAsked] = true }
     }
 
     val autoBackup: Flow<AutoBackupState> by lazy {
@@ -379,5 +393,6 @@ class AppPrefs(private val context: Context) {
         showUsualSpeed = this[Keys.showUsualSpeed] ?: false,
         usualLine = named(this[Keys.usualLine], UsualLine.AHEAD),
         paceInWords = this[Keys.paceInWords] ?: false,
+        shortBreakMinutes = this[Keys.shortBreak] ?: Settings.DEFAULT_SHORT_BREAK_MIN,
     )
 }

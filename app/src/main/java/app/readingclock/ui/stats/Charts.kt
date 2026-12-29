@@ -54,6 +54,7 @@ import app.readingclock.domain.MonthTotal
 import app.readingclock.domain.WeekTotal
 import app.readingclock.ui.SectionHeader
 import app.readingclock.ui.formatHourShort
+import app.readingclock.ui.formatHourSpan
 import app.readingclock.ui.hours24
 import app.readingclock.ui.monthYear
 import app.readingclock.ui.theme.Type
@@ -302,7 +303,7 @@ private fun FixedBars(values: List<Long>, valued: (Int) -> Boolean, axis: (Int) 
 internal fun WhenYouRead(hours: List<Long>, start: Int = 4) {
     val best = hours.indices.maxBy { hours[it] }
     val h24 = hours24
-    ChartTitle("When you read", "Most between ${formatHourShort(best, h24)} and ${formatHourShort((best + 1) % 24, h24)}")
+    ChartTitle("When you read", "Mostly ${formatHourSpan(best, h24)}")
     val order = (0 until 24).map { (it + start) % 24 }
     FixedBars(
         order.map { hours[it] },

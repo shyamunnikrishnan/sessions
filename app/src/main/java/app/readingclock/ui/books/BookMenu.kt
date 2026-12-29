@@ -2,6 +2,10 @@ package app.readingclock.ui.books
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import app.readingclock.ReadingClockApp
 import app.readingclock.data.Adjustment
 import app.readingclock.data.Book
@@ -98,6 +102,10 @@ internal fun BookSheets(
             onReachedEnd = { if (sheet.book.status == BookStatus.READING) offerFinish(sheet.book) }, close,
         )
         is BookSheet.NotePage -> tables.books.firstOrNull { it.id == sheet.bookId }?.let { book ->
+            // Play was pressed on a widget meanwhile and the session goes on: it is asked for at the next stop.
+            val goesOn = sheet.sessionId != null && sessions.any { it.id == sheet.sessionId && it.endEpochMs == null }
+            var stopped by remember(sheet) { mutableStateOf(false) }
+            LaunchedEffect(goesOn) { if (!goesOn) stopped = true else if (stopped) close() }
             // A start page is no answer to "what page are you on" once the book has been timed.
             val lastPage = pageOf(book)?.takeIf { sheet.sessionId != null || !Pages.needsCurrentPage(book, sessions) }
             // After stopping, only until the first page is noted: it would be a nag every time.

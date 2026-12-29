@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -93,12 +94,11 @@ private fun valueBelow(value: String?): Boolean = value != null && value.length 
 
 /**
  * A title, an optional caption and, at the end, the current value; the row opens something. With a
- * [menu], a [DropMenu], the value has an arrow, and the menu opens under it.
+ * [menu], a [DropMenu], the value has an arrow, and the menu opens under it. [below] puts the value under the text.
  */
 @Composable
-fun LinkRow(title: String, caption: String? = null, value: String? = null, menu: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun LinkRow(title: String, caption: String? = null, value: String? = null, menu: (@Composable () -> Unit)? = null, below: Boolean = valueBelow(value), onClick: () -> Unit) {
     val t = tokens
-    val below = valueBelow(value)
     Row(
         Modifier
             .fillMaxWidth()
@@ -522,5 +522,19 @@ private fun Swatch(name: String, hex: String, selected: Boolean, modifier: Modif
             Box(Modifier.fillMaxSize().padding(if (gap) 5.dp else 0.dp).spineFill(hex, CircleShape))
             if (selected) Box(Modifier.fillMaxSize().border(2.dp, ink, CircleShape))
         }
+    }
+}
+
+/** A swatch in a row of its own, before the [ColourChoices], with its [name] beside it. */
+@Composable
+fun SwatchRow(name: String, hex: String, selected: Boolean, onClick: () -> Unit) {
+    val gap = (SWATCH_TOUCH - SWATCH) / 2
+    Row(
+        Modifier.fillMaxWidth().bleed(gap).heightIn(min = SWATCH_TOUCH).selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The row speaks for it.
+        Box(Modifier.clearAndSetSemantics {}) { Swatch(name, hex, selected, Modifier.width(SWATCH_TOUCH), onClick) }
+        Text(name, style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(start = 4.dp, end = gap))
     }
 }

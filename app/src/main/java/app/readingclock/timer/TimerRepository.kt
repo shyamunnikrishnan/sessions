@@ -1,6 +1,5 @@
 package app.readingclock.timer
 
-import app.readingclock.data.Adjustment
 import app.readingclock.data.AppDatabase
 import app.readingclock.data.AppPrefs
 import app.readingclock.data.BookStatus
@@ -20,7 +19,11 @@ import app.readingclock.domain.PageRange
 import app.readingclock.domain.PageTrail
 import app.readingclock.domain.Reads
 import app.readingclock.domain.SessionPages
+import app.readingclock.domain.ShortBreak
+import app.readingclock.domain.ShortSession
+import app.readingclock.domain.StepTarget
 import app.readingclock.domain.TimerSnapshot
+import app.readingclock.domain.fitted
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -30,6 +33,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.ZoneId
+
+/** The [session] that ended when the clock was stopped. Not [kept]: it was too short, and is gone ([ShortSession]). */
+data class Stopped(val session: Session, val kept: Boolean)
 
 /**
  * The one place that changes the clock. The app, the widget and the notification all go
@@ -62,13 +68,14 @@ class TimerRepository(
         val active = db.sessions().active()
         val dayKey = active?.dayKey ?: todayKey(settings)
         val closedMs = db.sessions().closedMsForDay(dayKey)
+        val runningAdjustedMs = if (active == null) 0 else (active.adjustedSeconds - active.pausedSeconds) * 1000
         val adjustMs = db.adjustments().sumSecondsForDay(dayKey) * 1000
         val goal = if (settings.goalEnabled) db.dailyGoals().get(dayKey)?.goalSeconds ?: settings.goalSeconds else 0
         val book = settings.activeBookId?.let { db.books().get(it) }
         return TimerSnapshot(
             dayKey = dayKey,
             goalSeconds = goal,
-            loggedMs = closedMs + adjustMs,
+            loggedMs = closedMs + adjustMs + runningAdjustedMs,
             runningSinceEpochMs = active?.startEpochMs,
             activeBookId = book?.id,
             activeBookTitle = book?.title,
@@ -76,31 +83,52 @@ class TimerRepository(
             stepSeconds = settings.stepSeconds,
             showNotification = settings.ongoingNotification,
             countUp = settings.countUp,
+            runningAdjustedMs = runningAdjustedMs,
+            canStep = StepTarget.of(db.sessions().ofDay(dayKey), book?.id) != null,
         )
     }
 
     /** The session being read now, or null when the clock is stopped. */
     suspend fun runningSessionId(): Long? = db.sessions().active()?.id
 
+    /** Starts the clock: the last session goes on after a short break ([ShortBreak]), else a new one begins. */
     suspend fun start() = mutex.withLock {
         if (db.sessions().active() != null) return@withLock
         val settings = prefs.current()
         val t = now()
         val dayKey = DayRules.dayKey(t, zone(), settings.resetHour)
+        val resumed = ShortBreak.resumed(db.sessions().last(), settings.activeBookId, dayKey, t, settings.shortBreakMinutes)
+        if (resumed != null) {
+            db.sessions().update(resumed)
+            return@withLock
+        }
         recordGoalIfAbsent(dayKey, settings)
         db.sessions().insert(Session(dayKey = dayKey, bookId = settings.activeBookId, startEpochMs = t))
     }
 
-    /** Stops the clock. Returns the session it closed, or null when nothing was running. */
-    suspend fun pause(): Session? = mutex.withLock {
+    /** Stops the clock. Returns the session it ended, or null when nothing was running. */
+    suspend fun pause(): Stopped? = mutex.withLock {
         val active = db.sessions().active() ?: return@withLock null
-        val closed = active.copy(endEpochMs = now().coerceAtLeast(active.startEpochMs))
-        db.sessions().update(closed)
-        closed
+        val t = now()
+        val kept = ShortSession.isKept(active, t, db.sessions().all())
+        val closed = active.copy(endEpochMs = t.coerceAtLeast(active.startEpochMs))
+        if (kept) db.sessions().update(closed) else db.sessions().delete(active)
+        Stopped(closed, kept)
     }
 
-    /** Starts or stops the clock. Returns the session it closed, like [pause]. */
-    suspend fun toggle(): Session? {
+    /**
+     * Puts back a session that [pause] didn't keep, as it was. Nothing when it is there already, or when another
+     * one has taken its time since.
+     */
+    suspend fun putBack(session: Session) = mutex.withLock {
+        val sessions = db.sessions().all()
+        if (sessions.any { it.id == session.id } || Overlaps.find(sessions, session.startEpochMs, session.endEpochMs, now()) != null) return@withLock
+        // The book may have been deleted since; the time is kept without it, as deleting a book does.
+        db.sessions().insert(session.copy(bookId = session.bookId?.takeIf { db.books().get(it) != null }))
+    }
+
+    /** Starts or stops the clock. Returns the session it ended, like [pause]. */
+    suspend fun toggle(): Stopped? {
         if (db.sessions().active() != null) return pause()
         start()
         return null
@@ -111,17 +139,13 @@ class TimerRepository(
         ask.due(db.sessions().all(), db.books().all(), todayKey(prefs.current()))
     }
 
-    /** Adds [deltaSeconds] of reading to the day shown (negative to take time off). */
+    /** Adds [deltaSeconds] to the session read now or last (negative to take time off). Nothing when there is none to change ([StepTarget]). */
     suspend fun adjust(deltaSeconds: Long) = mutex.withLock {
-        val settings = prefs.current()
-        val snap = snapshot(settings)
-        val rawSeconds = (snap.loggedMs + snap.runningMs(now())) / 1000
-        val delta = DayRules.clampAdjustment(rawSeconds, deltaSeconds)
-        if (delta == 0L) return@withLock
-        recordGoalIfAbsent(snap.dayKey, settings)
-        db.adjustments().insert(
-            Adjustment(dayKey = snap.dayKey, bookId = settings.activeBookId, deltaSeconds = delta, createdEpochMs = now()),
-        )
+        val snap = snapshot()
+        val target = StepTarget.of(db.sessions().ofDay(snap.dayKey), snap.activeBookId) ?: return@withLock
+        val t = now()
+        val delta = StepTarget.change(target, deltaSeconds, snap.readMs(t), t)
+        if (delta != 0L) db.sessions().update(target.copy(adjustedSeconds = target.adjustedSeconds + delta))
     }
 
     /** One step forward or back, using the step size from settings. */
@@ -174,7 +198,7 @@ class TimerRepository(
      */
     suspend fun splitAt(move: BookMove) = mutex.withLock {
         db.withTransaction {
-            val (before, after) = db.sessions().get(move.sessionId)?.let(move::split) ?: return@withTransaction
+            val (before, after) = db.sessions().get(move.sessionId)?.let { move.split(it, now()) } ?: return@withTransaction
             if (db.books().get(move.from) == null) return@withTransaction
             db.sessions().insert(before)
             db.sessions().update(after)
@@ -191,8 +215,9 @@ class TimerRepository(
      * read of it (null = the latest), and the pages it began at (null = where the reader was) and reached
      * (null = not noted). The session keeps its day; times that were changed are kept inside that reading day and never past
      * now ([EditedTimes]). Times that would overlap another session stay as they were; the sheet doesn't offer to save them.
+     * [adjustedSeconds] is what was added or taken off by hand; null leaves it, as far as the new times allow.
      */
-    suspend fun editSession(id: Long, startEpochMs: Long, endEpochMs: Long?, bookId: Long?, readId: Long?, fromPage: Int?, endPage: Int?) = mutex.withLock {
+    suspend fun editSession(id: Long, startEpochMs: Long, endEpochMs: Long?, bookId: Long?, readId: Long?, fromPage: Int?, endPage: Int?, adjustedSeconds: Long? = null) = mutex.withLock {
         val session = db.sessions().get(id) ?: return@withLock
         val resetHour = prefs.current().resetHour
         val dayStart = DayRules.dayStartEpochMs(session.dayKey, zone(), resetHour)
@@ -204,7 +229,12 @@ class TimerRepository(
         }
         // What is being read now is always the latest read.
         val read = if (end == null) null else ownRead(bookId, readId)
-        db.sessions().update(session.copy(startEpochMs = start, endEpochMs = end, bookId = bookId, fromPage = fromPage, endPage = endPage, readId = read))
+        db.sessions().update(
+            session.copy(
+                startEpochMs = start, endEpochMs = end, bookId = bookId, fromPage = fromPage, endPage = endPage, readId = read,
+                adjustedSeconds = adjustedSeconds ?: session.adjustedSeconds,
+            ).fitted(t),
+        )
     }
 
     /** Notes the page reached in a session that has already stopped, and where it began, if not where the reader was. */
@@ -302,7 +332,8 @@ class TimerRepository(
             db.reads().moveAdjustments(bookId, from = null, to = past)
             db.books().update(Reads.startedAgain(book, page, now()))
             // Still the same reading day, so the clock on the dial carries on.
-            if (running != null && split != null) db.sessions().update(running.copy(startEpochMs = split, readId = null))
+            // Its breaks and what was added or taken off so far went with the part before.
+            if (running != null && split != null) db.sessions().update(running.copy(startEpochMs = split, readId = null, adjustedSeconds = 0, pausedSeconds = 0))
             true
         }
         if (started) activateIfNone(bookId)

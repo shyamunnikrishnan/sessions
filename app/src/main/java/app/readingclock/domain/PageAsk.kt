@@ -25,7 +25,7 @@ data class PageAsk(val sessionId: Long, val endEpochMs: Long) {
     companion object {
         private const val WORTH_ASKING_MS = 2 * 60_000L
 
-        /** Null for a session without a book, or too short to have got anywhere. */
+        /** Null for a session without a book, or too short to have got anywhere. Also decides whether the app asks at once when it stops the clock itself. */
         fun of(stopped: Session): PageAsk? {
             val end = stopped.endEpochMs ?: return null
             return if (stopped.bookId == null || end - stopped.startEpochMs < WORTH_ASKING_MS) null else PageAsk(stopped.id, end)

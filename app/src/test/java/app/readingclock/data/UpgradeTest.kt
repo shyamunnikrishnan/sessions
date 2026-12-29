@@ -17,7 +17,7 @@ class UpgradeTest {
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
     @Test fun `every earlier version opens with its reading`() {
-        for (version in 1..7) {
+        for (version in 1..8) {
             val context = RuntimeEnvironment.getApplication()
             context.deleteDatabase("reading_clock.db")
             val file = context.getDatabasePath("reading_clock.db").apply { parentFile!!.mkdirs() }

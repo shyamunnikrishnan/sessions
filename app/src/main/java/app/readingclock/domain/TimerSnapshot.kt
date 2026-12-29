@@ -16,6 +16,12 @@ data class MainNumber(val kind: Kind, val ms: Long) {
     val countsDown: Boolean get() = kind == Kind.TIME_LEFT
 }
 
+/** On every screen but Today while the clock runs: how long this session is, in whole minutes, so that nothing ticks. */
+fun runningLine(sinceEpochMs: Long, nowEpochMs: Long): String {
+    val minutes = (nowEpochMs - sinceEpochMs) / 60_000
+    return if (minutes < 1) "Reading" else "Reading · ${Durations.short(minutes * 60)}"
+}
+
 /** Milliseconds until each alarm the running clock needs; null = none. */
 data class RedrawPlan(val ringTickInMs: Long?, val goalFlipInMs: Long?)
 
@@ -29,7 +35,10 @@ data class TimerSnapshot(
     val dayKey: String,
     /** 0 = no goal. */
     val goalSeconds: Long,
-    /** Closed sessions plus adjustments for [dayKey], in milliseconds. Excludes the running session. */
+    /**
+     * Closed sessions plus adjustments for [dayKey], in milliseconds. Of the running session only what was added
+     * or taken off by hand and its breaks ([runningAdjustedMs]), so it can be below zero while that one runs.
+     */
     val loggedMs: Long,
     /** Start of the running session, or null when paused. */
     val runningSinceEpochMs: Long?,
@@ -42,7 +51,13 @@ data class TimerSnapshot(
     val showNotification: Boolean = true,
     /** The main number shows time read even though there is a goal. Without a goal it always does. */
     val countUp: Boolean = false,
+    val runningAdjustedMs: Long = 0,
+    /** There is a session for −30s and +30s to change ([StepTarget]). */
+    val canStep: Boolean = true,
 ) {
+    /** When the running session would have begun without its breaks and what was added or taken off: what says how long it is counts from here. */
+    val runningCountsFromEpochMs: Long? get() = runningSinceEpochMs?.minus(runningAdjustedMs)
+
     val isRunning: Boolean get() = runningSinceEpochMs != null
     val hasGoal: Boolean get() = goalSeconds > 0
     val goalMs: Long get() = goalSeconds * 1000
@@ -84,7 +99,7 @@ data class TimerSnapshot(
 
     /** When the running clock reaches (or reached) the goal, in epoch ms. Null when paused or without a goal. */
     fun goalReachedEpochMs(): Long? =
-        if (!hasGoal) null else runningSinceEpochMs?.let { it + (goalMs - loggedMs.coerceAtLeast(0)) }
+        if (!hasGoal) null else runningSinceEpochMs?.let { it + (goalMs - loggedMs) }
 
     /**
      * What must be redrawn while the clock runs untouched. Paused, past the goal or without one:

@@ -32,8 +32,8 @@ object DayRules {
     /**
      * The adjustment to store when the user taps ±step.
      *
-     * The day's total never goes below zero: a −30s tap with 10s logged stores −10s, and a tap
-     * with nothing logged stores nothing (returns 0).
+     * Nothing goes below zero: a −30s tap with 10s read stores −10s, and a tap
+     * with nothing read stores nothing (returns 0).
      */
     fun clampAdjustment(rawReadSeconds: Long, deltaSeconds: Long): Long {
         if (deltaSeconds >= 0) return deltaSeconds

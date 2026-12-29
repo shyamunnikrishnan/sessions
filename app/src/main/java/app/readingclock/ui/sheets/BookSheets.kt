@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,12 +54,15 @@ import app.readingclock.data.BookStatus
 import app.readingclock.data.LocalCovers
 import app.readingclock.data.OpenLibrary
 import app.readingclock.data.SearchResult
+import app.readingclock.domain.BookColour
+import app.readingclock.domain.BookTone
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.EndPage
 import app.readingclock.domain.Languages
 import app.readingclock.domain.PageRange
 import app.readingclock.domain.PagesToRead
 import app.readingclock.domain.Reads
+import app.readingclock.domain.Rgb
 import app.readingclock.domain.SkippedPages
 import app.readingclock.domain.SpineColors
 import app.readingclock.domain.StartPage
@@ -66,6 +72,7 @@ import app.readingclock.ui.BookCover
 import app.readingclock.ui.ColourChoices
 import app.readingclock.ui.Hairline
 import app.readingclock.ui.Segmented
+import app.readingclock.ui.SwatchRow
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.flushEnd
 import app.readingclock.ui.flushStart
@@ -222,7 +229,7 @@ fun AddBookSheet(
                 val language = pickedLanguage ?: Languages.ofTitle(title)
                 LanguageField(app, language?.ifEmpty { null }) { pickedLanguage = it ?: Languages.CLEARED }
                 val color = pickedColor ?: SpineColors.forBook(title, author)
-                SpineColorPicker(color, picked = pickedColor != null, earlier = null) { pickedColor = it }
+                BookColourPicker(title, author, coverUrl = null, pickedColor, earlier = null) { pickedColor = it }
                 SheetButtons(onDelete = null, saveLabel = "Add book", saveEnabled = title.isNotBlank()) {
                     add(title, author, null, null, color, totalPagesOf(total), page.toIntOrNull(), language)
                 }
@@ -284,17 +291,31 @@ private fun BookFields(title: String, onTitle: (String) -> Unit, author: String,
 /** Optional page numbers. The total may come from book data; editions differ, so it can always be changed. */
 @Composable
 private fun PageFields(total: String, onTotal: (String) -> Unit, page: String, onPage: (String) -> Unit) {
-    PagePair({ PageField("Total pages", total, onTotal, it) }, { PageField("Page I'm on now", page, onPage, it) })
+    PagePair({ PageField("Total pages", total, onTotal, it) }, { PageField("Current page", page, onPage, it) })
 }
 
-/** [selected] is the book's colour, [picked] or automatic. [onPick] gets null for automatic, else the colour as it is stored. */
+/**
+ * [picked] is the colour picked for the book as it is stored, or null; [onPick] gets the same. The first
+ * swatch stands for null and shows what the book has then: the colour of its cover, or the automatic one.
+ */
 @Composable
-private fun SpineColorPicker(selected: String, picked: Boolean, earlier: String?, onPick: (String?) -> Unit) {
-    Row(Modifier.padding(top = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Spine colour", style = Type.body, color = tokens.inkSecondary, modifier = Modifier.weight(1f))
-        if (picked) TextAction("Use automatic", { onPick(null) }, Modifier.flushEnd())
+private fun BookColourPicker(title: String, author: String, coverUrl: String?, picked: String?, earlier: String?, onPick: (String?) -> Unit) {
+    val cover = coverTone(coverUrl)
+    Text("Colour", style = Type.body, color = tokens.inkSecondary, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Column(Modifier.selectableGroup()) {
+        // A cover that isn't on the phone gives the book no colour yet, so nothing is said of one.
+        SwatchRow(if (cover == null) "Automatic" else "From cover", Rgb.hex(BookColour.unpicked(title, author, cover, tokens.ground)), picked == null) { onPick(null) }
+        ColourChoices(SpineColors.choices, SpineColors.moreChoices, picked ?: SpineColors.forBook(title, author), earlier, active = picked != null) { onPick(SpineColors.picked(it)) }
     }
-    ColourChoices(SpineColors.choices, SpineColors.moreChoices, selected, earlier) { onPick(SpineColors.picked(it)) }
+}
+
+/** The tone of the cover at [url], once that is on the phone. */
+@Composable
+private fun coverTone(url: String?): BookTone? {
+    val tones = (LocalContext.current.applicationContext as ReadingClockApp).bookTones
+    val known by tones.all.collectAsState()
+    LaunchedEffect(url) { if (url != null) tones.want(url) }
+    return url?.let(known::get)
 }
 
 /** Long-press actions for a Rolodex card. */
@@ -320,7 +341,7 @@ fun BookActionsSheet(
             if (book.author.isNotBlank()) Text(book.author, style = Type.caption, color = tokens.inkSecondary)
             Spacer(Modifier.height(8.dp))
             if (onProgress != null) {
-                ActionRow("Progress", onClick = onProgress)
+                ActionRow("Open book", onClick = onProgress)
                 Hairline()
             }
             if (book.status == BookStatus.READING) {
@@ -395,7 +416,7 @@ fun BookActionsSheet(
                     onDismiss()
                 }
             }
-            ActionRow(if (saving) "Saving cover…" else "Choose cover from photos") {
+            ActionRow(if (saving) "Saving cover…" else "Cover from photos") {
                 if (!saving) picker.launch(
                     androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
@@ -414,7 +435,7 @@ fun BookActionsSheet(
             var confirmDelete by remember { mutableStateOf(false) }
             ActionRow(
                 if (confirmDelete) "Tap again to delete" else "Delete",
-                "Removes the book for good. Its time stays in History, without a book.",
+                "Can't be undone. Its time stays in History, without a book.",
                 danger = true,
             ) {
                 if (!confirmDelete) confirmDelete = true
@@ -440,7 +461,7 @@ private fun ActionRow(text: String, detail: String? = null, danger: Boolean = fa
     }
 }
 
-/** What was typed in the page sheet before "Did you start from a different page?" was tapped. */
+/** What was typed in the page sheet before "Started on another page?" was tapped. */
 data class OtherStart(val page: String, val total: String)
 
 /** [currentPage] is the last known page. With [otherStart] the sheet opens ready for the start page. */
@@ -481,10 +502,10 @@ fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStar
             val rangeProblem = range.problem(totalNow)
             val problem = rangeProblem ?: range.skipProblem(skipPages, totalNow)
             val skipped = SkippedPages.joined(skipPages.mapNotNull { (a, b) -> if (a == null || b == null) null else a..b })
-            ExpandRow("Skipping part of the book?", partOpen || problem != null) { partOpen = !partOpen }
+            ExpandRow("Skip part of the book", partOpen || problem != null) { partOpen = !partOpen }
             if (partOpen || problem != null) {
-                PageField("Page I started at", start, { start = it }, Modifier.focusRequester(startFocus))
-                PageField("Page it ends at", end, { end = it }, Modifier.padding(top = 8.dp))
+                PageField("Read from page", start, { start = it }, Modifier.focusRequester(startFocus))
+                PageField("Read to page", end, { end = it }, Modifier.padding(top = 8.dp))
                 LaunchedEffect(Unit) {
                     if (focusStart) startFocus.requestFocus()
                     focusStart = false
@@ -504,7 +525,7 @@ fun EditBookSheet(app: ReadingClockApp, book: Book, currentPage: Int?, otherStar
             }
             LanguageField(app, language.ifEmpty { null }) { language = it.orEmpty() }
             val color = pickedColor?.let(SpineColors::picked) ?: SpineColors.forBook(title, author)
-            SpineColorPicker(color, picked = pickedColor != null, earlier = book.spineColor) { pickedColor = it }
+            BookColourPicker(title, author, book.coverUrl, pickedColor, earlier = book.spineColor) { pickedColor = it }
             SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = title.isNotBlank() && problem == null) {
                 val pageNow = page.toIntOrNull()
                 if (page != storedPage && pageNow != null && PageRange.reachesEnd(range.on(book.copy(totalPages = totalNow, skippedPages = SkippedPages.text(skipped))), currentPage, pageNow)) onReachedEnd()

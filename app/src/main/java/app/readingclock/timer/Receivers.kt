@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.readingclock.ReadingClockApp
-import app.readingclock.data.Session
 import app.readingclock.domain.PageAsk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +30,7 @@ class TimerActionReceiver : BroadcastReceiver() {
         val app = context.applicationContext as ReadingClockApp
         val repo = app.timerRepository
         runAsync {
-            var stopped: Session? = null
+            var stopped: Stopped? = null
             when (intent.action) {
                 TimerActions.TOGGLE -> stopped = repo.toggle()
                 TimerActions.PAUSE -> stopped = repo.pause()
@@ -41,7 +40,8 @@ class TimerActionReceiver : BroadcastReceiver() {
                 // database: they only redraw, and re-post the notification if still running.
             }
             // There is nowhere to ask for the page here, so Today does when the app is next opened.
-            if (stopped != null) app.prefs.setPageAsk(PageAsk.of(stopped).takeIf { app.prefs.current().pagePrompt })
+            // One that wasn't kept changed nothing, also not the question about the session before it.
+            if (stopped?.kept == true) app.prefs.setPageAsk(PageAsk.of(stopped.session).takeIf { app.prefs.current().pagePrompt })
             app.timerEffects.refresh()
         }
     }

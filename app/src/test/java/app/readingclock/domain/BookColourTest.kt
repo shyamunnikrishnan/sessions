@@ -19,6 +19,14 @@ class BookColourTest {
         assertEquals(violet.inYear(dark = false), BookColour.of(automatic, violet, Ground.LIGHT))
     }
 
+    @Test fun theSwatchForNoPickIsTheColourInHistory() {
+        Ground.entries.forEach { assertEquals(BookColour.of(automatic, violet, it), BookColour.unpicked(automatic.title, automatic.author, violet, it)) }
+    }
+
+    @Test fun withoutACoverTheSwatchIsTheAutomaticColour() {
+        assertEquals(Rgb.parse(automatic.spineColor), BookColour.unpicked(automatic.title, automatic.author, null, Ground.DARK))
+    }
+
     @Test fun everyColourShowsInBothModes() {
         val spines = (SpineColors.choices + SpineColors.moreChoices).map { automatic.copy(spineColor = SpineColors.picked(it.hex)) } + automatic
         Ground.entries.forEach { on ->

@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TimerSnapshotTest {
+    @Test fun theLineOnOtherScreensCountsFullMinutes() {
+        assertEquals("Reading", runningLine(1_000, 60_999))
+        assertEquals("Reading · 1m", runningLine(1_000, 61_000))
+        assertEquals("Reading · 24m", runningLine(0, 24 * 60_000L + 59_999))
+        assertEquals("Reading · 1h 05m", runningLine(0, 65 * 60_000L))
+        assertEquals("the phone's clock was set back", "Reading", runningLine(60_000, 0))
+    }
+
 
     private val minute = 60_000L
     private val goal = 2 * 60 * 60L
@@ -48,6 +56,16 @@ class TimerSnapshotTest {
         assertEquals(0, s.remainingMs(0))
         assertEquals(14 * minute, s.overtimeMs(0))
         assertEquals(1f, s.progress(0))
+    }
+
+    @Test
+    fun whatWasTakenOffTheRunningSessionCountsFromTheStart() {
+        // Nothing logged before, two minutes running, half a minute taken off.
+        val s = snap(loggedMs = -30_000, runningSince = 5_000_000).copy(runningAdjustedMs = -30_000)
+        assertEquals(90_000, s.readMs(5_000_000 + 2 * minute))
+        assertEquals(5_000_000 + goal * 1000 + 30_000, s.goalReachedEpochMs())
+        assertEquals(5_030_000L, s.runningCountsFromEpochMs)
+        assertEquals("Reading · 1m", runningLine(s.runningCountsFromEpochMs!!, 5_000_000 + 2 * minute))
     }
 
     @Test

@@ -47,48 +47,10 @@ class HistoryTest {
         assertTrue(week.days.first { it.dayKey == "2026-12-14" }.met)
     }
 
-    @Test fun streakIgnoresAnUnfinishedToday() {
-        val totals = mapOf("2026-12-13" to goal, "2026-12-14" to goal, "2026-12-15" to goal, "2026-12-16" to 100L, "2026-12-11" to goal)
-        val c = History.consistency("2026-12-16", totals, emptyMap(), goal)
-        assertEquals(3, c.currentStreak)
-        assertEquals(4, c.metDays)
-        assertEquals(14, c.windowDays)
-
-        val metToday = History.consistency("2026-12-16", totals + ("2026-12-16" to goal), emptyMap(), goal)
-        assertEquals(4, metToday.currentStreak)
-    }
-
     @Test fun zeroGoalDayWithNoReadingIsNotMet() {
-        assertEquals(0, History.consistency("2026-12-16", emptyMap(), emptyMap(), 0).currentStreak)
-    }
-
-    @Test fun noGoalDaysNeitherBreakNorAddToTheStreak() {
-        val totals = mapOf("2026-12-12" to goal, "2026-12-13" to goal, "2026-12-14" to 9 * goal, "2026-12-15" to goal)
-        val goals = mapOf("2026-12-14" to 0L)
-        val c = History.consistency("2026-12-16", totals, goals, goal)
-        assertEquals(3, c.currentStreak)
-        assertEquals(3, c.metDays)
-        assertEquals(13, c.goalDays)
-        assertEquals(14, c.windowDays)
-    }
-
-    @Test fun aNoGoalTodayIsNeutral() {
-        val c = History.consistency("2026-12-16", mapOf("2026-12-15" to goal, "2026-12-16" to 60L), mapOf("2026-12-16" to 0L), goal)
-        assertEquals(1, c.currentStreak)
-        assertEquals(13, c.goalDays)
-    }
-
-    @Test fun aMissedGoalStillEndsTheStreakBehindNoGoalDays() {
-        val totals = mapOf("2026-12-12" to goal, "2026-12-13" to 60L, "2026-12-14" to 60L, "2026-12-15" to goal)
-        assertEquals(1, History.consistency("2026-12-16", totals, mapOf("2026-12-14" to 0L), goal).currentStreak)
-    }
-
-    @Test fun goalsOffFallsBackToNoGoalAndEnds() {
-        // Unlogged days take the fallback, 0 here; the stored goals still count.
-        val goals = mapOf("2026-12-01" to goal, "2026-12-15" to goal)
-        val c = History.consistency("2026-12-16", mapOf("2026-12-01" to goal, "2026-12-15" to goal), goals, 0)
-        assertEquals(2, c.currentStreak)
-        assertEquals(1, c.goalDays)
+        val week = History.week("2026-12-16", emptyMap(), emptyMap(), 0)
+        assertEquals(0, week.goalsMet)
+        assertEquals(0, week.goalDays)
     }
 
     @Test fun weekCountsOnlyGoalDays() {

@@ -15,8 +15,8 @@ android {
         applicationId = "app.readingclock"
         minSdk = 31
         targetSdk = 37
-        versionCode = 28
-        versionName = "1.7"
+        versionCode = 29
+        versionName = "2.0"
     }
 
     // Release signing comes from keystore.properties (never committed): storeFile, storePassword,

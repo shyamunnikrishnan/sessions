@@ -13,7 +13,6 @@ import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import app.readingclock.domain.BookFinish
-import app.readingclock.domain.Consistency
 import app.readingclock.domain.DayLines
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.FinishDay
@@ -62,7 +61,6 @@ internal class HistoryData(
     val adjustments: List<Adjustment>,
     val sessionsByDay: Map<String, List<Session>>,
     val adjustmentsByDay: Map<String, List<Adjustment>>,
-    val consistency: Consistency,
     private val finishes: List<BookFinish>,
 ) {
     private val zone = ZoneId.systemDefault()
@@ -134,7 +132,6 @@ private fun build(tables: Tables, now: Long): HistoryData {
         adjustments = tables.adjustments,
         sessionsByDay = tables.sessions.groupBy { it.dayKey },
         adjustmentsByDay = tables.adjustments.groupBy { it.dayKey },
-        consistency = History.consistency(todayKey, totals, goals.byDay, goals.before),
         finishes = Reports.finishes(tables.books, tables.reads, ZoneId.systemDefault(), st.resetHour),
     )
 }
