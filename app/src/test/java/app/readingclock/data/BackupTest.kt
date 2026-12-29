@@ -27,7 +27,7 @@ class BackupTest {
     private val data = BackupData(
         createdEpochMs = 1_798_000_000_000,
         settings = Settings(
-            goalSeconds = 5400, resetHour = 3, stepSeconds = 300, theme = ThemeMode.DARK, activeBookId = 7,
+            goalSeconds = 5400, resetHour = 3, stepSeconds = 15, theme = ThemeMode.DARK, activeBookId = 7,
             ongoingNotification = false, goalEnabled = false, countUp = true, pagePrompt = true,
             timeLeftAfterMinutes = 95, timeLeftEnabled = false,
             accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
@@ -184,6 +184,13 @@ class BackupTest {
         assertEquals(5, read { remove("short_break_minutes") })
         assertEquals("one this version doesn't offer", 5, read { put("short_break_minutes", 7) })
         assertEquals(0, read { put("short_break_minutes", 0) })
+    }
+
+    /** Up to 2.0 the buttons could change a minute or more at a tap. */
+    @Test fun aStepThatIsNoLongerOfferedBecomesHalfAMinute() {
+        fun step(seconds: Int) = BackupFormat.decode(edited { getJSONObject("settings").put("step_seconds", seconds) }).settings.stepSeconds
+        assertEquals(listOf(5L, 15L, 30L, 30L, 30L), listOf(5, 15, 30, 60, 600).map(::step))
+        rejects(damaged) { step(0) }
     }
 
     @Test fun noMoreIsTakenOffThanASessionIsLong() {

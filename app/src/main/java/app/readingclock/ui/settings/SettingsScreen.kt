@@ -318,7 +318,7 @@ fun SettingsScreen(app: ReadingClockApp, showMessage: (String) -> Unit, modifier
                 caption = "Earlier reading counts for the day before.",
             ) { h -> app.clockChange { setResetHour(h) } }
             MenuRow("Short breaks", Settings.SHORT_BREAKS, st.shortBreakMinutes, { if (it == 0) "Off" else "Up to ${it}m" }, caption = "Play again, and the session goes on.") { m -> scope.launch { app.prefs.setShortBreakMinutes(m) } }
-            MenuRow("− and + buttons", listOf(30L, 60L, 300L, 600L), st.stepSeconds, Durations::short) { s -> app.clockChange { setStepSeconds(s) } }
+            MenuRow("− and + buttons", Settings.STEPS, st.stepSeconds, Durations::short) { s -> app.clockChange { setStepSeconds(s) } }
             Hairline(Modifier.padding(top = ROW_EDGE))
         }
 

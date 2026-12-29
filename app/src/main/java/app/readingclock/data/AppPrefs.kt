@@ -56,6 +56,7 @@ internal inline fun <reified T : Enum<T>> named(name: String?, otherwise: T): T 
 data class Settings(
     val goalSeconds: Long = DEFAULT_GOAL_SECONDS,
     val resetHour: Int = DEFAULT_RESET_HOUR,
+    /** One of [STEPS]. */
     val stepSeconds: Long = DEFAULT_STEP_SECONDS,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val activeBookId: Long? = null,
@@ -106,6 +107,11 @@ data class Settings(
         const val DEFAULT_GOAL_SECONDS = 2 * 60 * 60L
         const val DEFAULT_RESET_HOUR = 4
         const val DEFAULT_STEP_SECONDS = 30L
+        /** What − and + can change at a tap: they are for small corrections. */
+        val STEPS = listOf(5L, 15L, 30L)
+
+        /** Up to 2.0 the step could also be a minute or more; that is now the usual one. */
+        fun stepOf(stored: Long?): Long = stored?.takeIf { it in STEPS } ?: DEFAULT_STEP_SECONDS
         const val DEFAULT_TIME_LEFT_AFTER_MIN = 60
         const val MIN_TIME_LEFT_AFTER_MIN = 30
         /** What can be picked for [hoursAWeek]. */
@@ -372,7 +378,7 @@ class AppPrefs(private val context: Context) {
     private fun Preferences.toSettings() = Settings(
         goalSeconds = this[Keys.goal] ?: Settings.DEFAULT_GOAL_SECONDS,
         resetHour = this[Keys.resetHour] ?: Settings.DEFAULT_RESET_HOUR,
-        stepSeconds = this[Keys.step] ?: Settings.DEFAULT_STEP_SECONDS,
+        stepSeconds = Settings.stepOf(this[Keys.step]),
         theme = this[Keys.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
         activeBookId = this[Keys.activeBook],
         ongoingNotification = this[Keys.ongoingNotification] ?: true,

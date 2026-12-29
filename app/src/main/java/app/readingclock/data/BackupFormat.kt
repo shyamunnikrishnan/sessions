@@ -273,7 +273,7 @@ object BackupFormat {
         val settings = Settings(
             goalSeconds = s.getLong("goal_seconds"),
             resetHour = s.getInt("day_reset_hour"),
-            stepSeconds = s.getLong("step_seconds"),
+            stepSeconds = Settings.stepOf(s.getLong("step_seconds").also { check(it > 0) }),
             theme = ThemeMode.entries.firstOrNull { it.name == s.text("theme") } ?: ThemeMode.SYSTEM,
             activeBookId = s.longOrNull("active_book_id"),
             ongoingNotification = s.getBoolean("ongoing_notification"),
@@ -302,7 +302,7 @@ object BackupFormat {
             // Not in backups made before 2.0.
             shortBreakMinutes = s.intOrNull("short_break_minutes")?.takeIf { it in Settings.SHORT_BREAKS } ?: Settings.DEFAULT_SHORT_BREAK_MIN,
         )
-        check(settings.goalSeconds >= 0 && settings.resetHour in 0..23 && settings.stepSeconds > 0)
+        check(settings.goalSeconds >= 0 && settings.resetHour in 0..23)
         check(settings.activeBookId == null || settings.activeBookId in bookIds)
 
         return BackupData(root.getLong("created_epoch_ms"), settings, books, sessions, adjustments, goals, reads)
