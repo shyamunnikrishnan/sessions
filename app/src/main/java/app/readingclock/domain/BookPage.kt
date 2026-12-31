@@ -6,6 +6,7 @@ import app.readingclock.data.PastRead
 import app.readingclock.data.Session
 import app.readingclock.data.Settings
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /** Page [page] at a moment. [height] is how far up it goes: skipped pages take no room ([PagesToRead.place]). */
 data class GraphPoint(val epochMs: Long, val page: Double, val height: Double = page)
@@ -27,7 +28,16 @@ data class PageGraph(
     /** The heights of [startPage] and [totalPages]. */
     val bottom: Double = 0.0,
     val top: Double? = null,
-)
+) {
+    /** The page [usualSoFar] ends on. */
+    val usualPage: Int? get() = usualSoFar?.last()?.page?.roundToInt()
+
+    /**
+     * [usualPage], if a number of its own belongs beside its point. Not on the reader's page, nor on the last one:
+     * the same number stands there already.
+     */
+    val usualPageApart: Int? get() = usualPage?.takeIf { it != read.last().page.roundToInt() && (top == null || usualSoFar!!.last().height < top) }
+}
 
 /** The line for the usual speed in a book's graph: through the time already read, or from today on. */
 enum class UsualLine { SO_FAR, AHEAD }
@@ -75,6 +85,15 @@ data class BookPage(
     /** The one to show: the one chosen, or the other when only that can be told. */
     fun usualLine(chosen: UsualLine): UsualLine? = chosen.takeIf { it in usualLines } ?: usualLines.firstOrNull()
 
+    /** The one that shows with these [settings]; null = none, switched off or not to be told. */
+    fun usualShown(settings: Settings): UsualLine? = if (settings.showUsualSpeed) usualLine(settings.usualLine) else null
+
+    /**
+     * Whether choosing [line], or null for none, changes anything. Tapping the one that shows doesn't: it may stand
+     * in for the one chosen, and must not take its place for every book.
+     */
+    fun isAnotherLine(line: UsualLine?, settings: Settings): Boolean = line != usualShown(settings)
+
     companion object {
         private const val DAY_MS = 86_400_000.0
 
@@ -104,8 +123,8 @@ data class BookPage(
             val progress = Pages.progress(book, own, settings.paceFrom)
             val left = progress?.secondsLeft ?: estimate(book, progress, own, ownAdjustments, speed) { Pages.usualPerHour(books, past, sessions, except = book.id) }
 
-            val basis = if (settings.timeBasis == TimeBasis.CUSTOM && settings.hoursAWeek == null) TimeBasis.BOOK else settings.timeBasis
-            val daily = if (basis == TimeBasis.CUSTOM) DailyTime(settings.hoursAWeek!! * 3600 / 7.0)
+            val basis = if (settings.timeBasis == TimeBasis.CUSTOM && settings.minutesAWeek == null) TimeBasis.BOOK else settings.timeBasis
+            val daily = if (basis == TimeBasis.CUSTOM) DailyTime(settings.minutesAWeek!! * 60 / 7.0)
             else daily(basis, book, sessions, adjustments, todayKey, settings.timeSpan, nowEpochMs)
             fun finish(secondsLeft: Long?) = if (secondsLeft == null || daily == null) null else {
                 // When the user usually reads now, not years ago.

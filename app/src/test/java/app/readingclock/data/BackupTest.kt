@@ -33,7 +33,7 @@ class BackupTest {
             accentSource = AccentSource.OWN, accentColor = "#3E5B6B",
             quietWhileReading = true,
             paceFrom = PaceFrom.LAST_200, readingSpeed = 260, ownReadingSpeed = true,
-            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, hoursAWeek = 9, showUsualSpeed = true, usualLine = UsualLine.SO_FAR, paceInWords = true, shortBreakMinutes = 10,
+            timeBasis = TimeBasis.CUSTOM, timeSpan = TimeSpan.SEVEN_DAYS, minutesAWeek = 570, showUsualSpeed = true, usualLine = UsualLine.SO_FAR, paceInWords = true, shortBreakMinutes = 10,
         ),
         books = listOf(
             Book(7, "Gödel, \"Escher\"\n巴赫 📚", "D. Hofstadter", cover, "#A94F35", "9780465026562", BookStatus.READING, 1000, null, 777, 12, "de", 400_000, endPage = 740, skippedPages = "120-164,200-210", wordsOfPart = true),
@@ -141,7 +141,7 @@ class BackupTest {
                 withoutFrom()
                 withoutWords()
                 withoutRanges()
-                getJSONObject("settings").apply { listOf("pace_from", "reading_speed", "own_reading_speed", "time_basis", "time_span", "hours_a_week", "show_usual_speed", "usual_line", "pace_in_words").forEach(::remove) }
+                getJSONObject("settings").apply { listOf("pace_from", "reading_speed", "own_reading_speed", "time_basis", "time_span", "hours_a_week", "minutes_a_week", "show_usual_speed", "usual_line", "pace_in_words").forEach(::remove) }
             },
         )
         val d = Settings()
@@ -152,7 +152,7 @@ class BackupTest {
                 reads = data.reads.map { it.copy(endPage = null, skippedPages = null) },
                 settings = data.settings.copy(
                     paceFrom = d.paceFrom, readingSpeed = null, ownReadingSpeed = false,
-                    timeBasis = d.timeBasis, timeSpan = d.timeSpan, hoursAWeek = null, showUsualSpeed = false, usualLine = UsualLine.AHEAD, paceInWords = false,
+                    timeBasis = d.timeBasis, timeSpan = d.timeSpan, minutesAWeek = null, showUsualSpeed = false, usualLine = UsualLine.AHEAD, paceInWords = false,
                 ),
             ),
             old,
@@ -200,9 +200,33 @@ class BackupTest {
 
     @Test fun choicesThisVersionDoesNotKnowFallBack() {
         val s = BackupFormat.decode(
-            edited { getJSONObject("settings").put("pace_from", "LAST_7").put("time_basis", "MOON").put("time_span", "").put("hours_a_week", 500).put("reading_speed", 0) },
+            edited { getJSONObject("settings").put("pace_from", "LAST_7").put("time_basis", "MOON").put("time_span", "").put("hours_a_week", 500).put("minutes_a_week", 29).put("reading_speed", 0) },
         ).settings
-        assertEquals(listOf(PaceFrom.LAST_100, TimeBasis.BOOK, TimeSpan.FOUR_WEEKS, null, null), listOf(s.paceFrom, s.timeBasis, s.timeSpan, s.hoursAWeek, s.readingSpeed))
+        assertEquals(listOf(PaceFrom.LAST_100, TimeBasis.BOOK, TimeSpan.FOUR_WEEKS, null, null), listOf(s.paceFrom, s.timeBasis, s.timeSpan, s.minutesAWeek, s.readingSpeed))
+    }
+
+    private fun minutesAWeek(change: JSONObject.() -> Unit) = BackupFormat.decode(edited { getJSONObject("settings").change() }).settings.minutesAWeek
+
+    /** Up to 2.0.1 only whole hours were written. */
+    @Test fun olderBackupsKeepTheirHoursAWeek() {
+        assertEquals(240, minutesAWeek { remove("minutes_a_week"); put("hours_a_week", 4) })
+        assertEquals(99 * 60, minutesAWeek { remove("minutes_a_week"); put("hours_a_week", 99) })
+        assertNull(minutesAWeek { remove("minutes_a_week"); put("hours_a_week", JSONObject.NULL) })
+        assertNull(minutesAWeek { remove("minutes_a_week"); remove("hours_a_week") })
+        assertNull(minutesAWeek { remove("minutes_a_week"); put("hours_a_week", 0) })
+    }
+
+    @Test fun theMinutesGoBeforeTheHoursUnlessTheyMakeNoSense() {
+        assertEquals(90, minutesAWeek { put("minutes_a_week", 90).put("hours_a_week", 2) })
+        for (bad in listOf<Any>(29, 5941, -90, 90.5, "90", 9_999_999_999L, JSONObject.NULL)) assertEquals("$bad", 120, minutesAWeek { put("minutes_a_week", bad).put("hours_a_week", 2) })
+    }
+
+    /** 2.0.1 reads whole hours from 1 to 99, and nothing else. */
+    @Test fun anOlderAppGetsTheNearestWholeHour() {
+        fun written(minutes: Int?) = JSONObject(BackupFormat.encode(data.copy(settings = data.settings.copy(minutesAWeek = minutes)))).getJSONObject("settings")
+        assertEquals(listOf(1, 1, 1, 2, 4, 99, 99), listOf(30, 60, 89, 90, 240, 5930, 5940).map { written(it).get("hours_a_week") })
+        assertEquals(90, written(90).get("minutes_a_week"))
+        assertTrue(written(null).run { isNull("hours_a_week") && isNull("minutes_a_week") })
     }
 
     /** Empty = cleared by the user; as null it would be looked up again after a restore. */

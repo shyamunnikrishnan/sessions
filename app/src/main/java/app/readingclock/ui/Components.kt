@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -345,9 +344,13 @@ fun Pill(
     }
 }
 
-/** Connected segmented control. */
+/**
+ * Connected segmented control. A screen reader adds [purpose] to each option where that isn't clear from the
+ * words alone. [largestText] is how far the labels grow with the font size of the phone. An option that is
+ * [quiet], such as "Off", is grey when chosen.
+ */
 @Composable
-fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, purpose: String? = null, largestText: Float = 1.6f, quiet: (T) -> Boolean = { false }) {
     val t = tokens
     val density = LocalDensity.current
     Row(
@@ -366,13 +369,14 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                     .weight(1f)
                     .height(34.dp)
                     .clip(RoundedCornerShape(17.dp))
-                    .background(if (on) t.accent else Color.Transparent)
-                    .selectable(selected = on, role = Role.Tab) { onSelect(value) },
+                    .background(if (!on) Color.Transparent else if (quiet(value)) t.ringTrack else t.accent)
+                    .selectable(selected = on, role = Role.Tab) { onSelect(value) }
+                    .then(if (purpose == null) Modifier else Modifier.semantics { contentDescription = "$label, $purpose" }),
                 contentAlignment = Alignment.Center,
             ) {
                 // Larger than this, "Time per book" no longer fits in half the width.
-                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.6f))) {
-                    Text(label, style = Type.captionMedium, color = if (on) t.onAccent else t.inkSecondary, maxLines = 1, softWrap = false)
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(largestText))) {
+                    Text(label, style = Type.captionMedium, color = if (!on) t.inkSecondary else if (quiet(value)) t.inkPrimary else t.onAccent, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -435,19 +439,6 @@ fun BookCover(title: String, spineColor: String, coverUrl: String?, modifier: Mo
                 modifier = Modifier.matchParentSize(),
             )
         }
-    }
-}
-
-/** A row of three cells used in sheets: label, value and controls. */
-@Composable
-fun SheetRow(label: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(label, style = Type.body, color = tokens.inkSecondary, modifier = Modifier.width(72.dp))
-        content()
     }
 }
 

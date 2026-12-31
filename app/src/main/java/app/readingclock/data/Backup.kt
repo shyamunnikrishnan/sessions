@@ -334,7 +334,7 @@ class Backup(
         prefs.setQuietWhileReading(s.quietWhileReading)
         prefs.setPaceFrom(s.paceFrom)
         prefs.setReadingSpeed(s.readingSpeed, s.ownReadingSpeed)
-        prefs.setReadingTime(s.timeBasis, s.timeSpan, s.hoursAWeek)
+        prefs.setReadingTime(s.timeBasis, s.timeSpan, s.minutesAWeek)
         prefs.setShowUsualSpeed(s.showUsualSpeed)
         prefs.setUsualLine(s.usualLine)
         prefs.setPaceInWords(s.paceInWords)

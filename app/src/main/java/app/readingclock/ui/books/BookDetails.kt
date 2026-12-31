@@ -20,9 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +49,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
@@ -61,6 +65,7 @@ import app.readingclock.domain.Projection
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
 import app.readingclock.domain.UsualLine
+import app.readingclock.domain.WeekHours
 import app.readingclock.ui.DayPicker
 import app.readingclock.ui.DropMenu
 import app.readingclock.ui.Fact
@@ -68,7 +73,6 @@ import app.readingclock.ui.Hairline
 import app.readingclock.ui.LinkRow
 import app.readingclock.ui.MenuText
 import app.readingclock.ui.OpenFact
-import app.readingclock.ui.RowSwitch
 import app.readingclock.ui.Segmented
 import app.readingclock.ui.TextAction
 import app.readingclock.ui.flushEnd
@@ -77,24 +81,24 @@ import app.readingclock.ui.formatLongDay
 import app.readingclock.ui.formatShortDay
 import app.readingclock.ui.history.HistoryData
 import app.readingclock.ui.sheets.AppSheet
-import app.readingclock.ui.sheets.PageField
 import app.readingclock.ui.sheets.SheetButtons
 import app.readingclock.ui.sheets.SheetTitle
 import app.readingclock.ui.sheets.WordCountFact
 import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
+import java.text.DecimalFormatSymbols
 import java.time.LocalDate
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
  * Under a book's graph, and closed at first: everything about a book being read that its page leaves
- * out. Each section stands alone and shows only when it has something to say.
+ * out. Each section stands alone and shows only when it has something to say. [usualInGraph] says whether
+ * the graph has the number of the page the usual speed would have led to.
  */
 @Composable
 internal fun BookDetails(
     app: ReadingClockApp, book: Book, page: BookPage, data: HistoryData,
-    open: Boolean, onToggle: () -> Unit, onSessions: () -> Unit, onEdit: (toWords: Boolean) -> Unit,
+    usualInGraph: Boolean, open: Boolean, onToggle: () -> Unit, onSessions: () -> Unit, onEdit: (toWords: Boolean) -> Unit,
 ) {
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "arrow")
     Row(
@@ -107,9 +111,8 @@ internal fun BookDetails(
     }
     AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Column {
-            val usual = page.usualLine(data.settings.usualLine)
-            if (usual != null) {
-                UsualSpeed(app, usual, page, data)
+            if (page.usualLines.isNotEmpty()) {
+                UsualSpeed(app, page, data.settings, usualInGraph)
                 Hairline()
             } else if (page.needsWords) {
                 LinkRow("At your usual speed", value = "Add a word count") { onEdit(true) }
@@ -129,35 +132,32 @@ internal fun BookDetails(
 }
 
 /**
- * Switches the line for the usual speed in the graph above on and off, and under its name, while it is on,
- * says which of the two it is: how far the book would be by now, or when it would be finished from here.
- * Both choices are remembered, for every book.
+ * Chooses the line for the usual speed in the graph above: none, how far the book would be by now, or when it
+ * would be finished from here. The page of the first stands here when it isn't [pageInGraph]; the date of the
+ * second always does, as there isn't always room for it there. The choice is remembered, for every book.
  */
 @Composable
-private fun UsualSpeed(app: ReadingClockApp, line: UsualLine, page: BookPage, data: HistoryData) {
-    val on = data.settings.showUsualSpeed
-    val below = LocalDensity.current.fontScale >= 1.3f
-    val leads = when (line) {
-        UsualLine.SO_FAR -> "Page ${page.graph!!.usualSoFar!!.last().page.roundToInt()}"
-        UsualLine.AHEAD -> formatShortDay(page.usualFinish!!.day.toString())
+private fun UsualSpeed(app: ReadingClockApp, page: BookPage, settings: Settings, pageInGraph: Boolean) {
+    val title = "At your usual speed"
+    val shown = page.usualShown(settings)
+    val options = listOf(null to "Off") + page.usualLines.map { it to if (it == UsualLine.SO_FAR) "So far" else "From today" }
+    val leads = when (shown) {
+        UsualLine.AHEAD -> page.usualFinish?.let { formatShortDay(it.day.toString()) }
+        UsualLine.SO_FAR -> page.graph?.usualPage?.takeIf { !pageInGraph }?.let { "Page $it" }
+        null -> null
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch) { app.appScope.launch { app.prefs.setShowUsualSpeed(it) } }
-            .padding(horizontal = 20.dp).padding(top = if (on) 10.dp else 4.dp, bottom = if (on) 2.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("At your usual speed", style = Type.body, color = tokens.inkPrimary)
-            if (on && below) UsualLead(leads)
-            if (on) {
-                val names = page.usualLines.map { if (it == UsualLine.SO_FAR) "So far" else "From today" }
-                val shown = page.usualLines.indexOf(line)
-                if (names.size > 1) QuietMenu(names, shown, "Choose what the line shows") { app.appScope.launch { app.prefs.setUsualLine(page.usualLines[it]) } }
-                else Text(names[shown], style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(bottom = 8.dp))
-            }
+    val below = LocalDensity.current.fontScale >= 1.3f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = Type.body, color = tokens.inkPrimary, modifier = Modifier.weight(1f))
+            if (leads != null && !below) UsualLead(leads)
         }
-        if (on && !below) UsualLead(leads)
-        Box(Modifier.padding(start = 12.dp)) { RowSwitch(on) }
+        if (leads != null && below) UsualLead(leads)
+        // Three labels side by side have less room to grow than two.
+        Segmented(
+            options, shown, { if (page.isAnotherLine(it, settings)) app.appScope.launch { app.prefs.showUsualLine(it) } },
+            Modifier.fillMaxWidth().padding(top = 12.dp), purpose = title.lowercase(), largestText = 1.3f, quiet = { it == null },
+        )
     }
 }
 
@@ -199,8 +199,8 @@ private fun ReadingTime(app: ReadingClockApp, page: BookPage, st: Settings) {
     val own = page.basis == TimeBasis.CUSTOM
     val spans = TimeSpan.entries
     val periods = spans.map { it.label.replaceFirstChar(Char::uppercase) } + "Set hours"
-    fun pick(basis: TimeBasis = page.basis, span: TimeSpan = st.timeSpan, hours: Int? = st.hoursAWeek) {
-        app.appScope.launch { app.prefs.setReadingTime(basis, span, hours) }
+    fun pick(basis: TimeBasis = page.basis, span: TimeSpan = st.timeSpan, minutes: Int? = st.minutesAWeek) {
+        app.appScope.launch { app.prefs.setReadingTime(basis, span, minutes) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 2.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -218,7 +218,7 @@ private fun ReadingTime(app: ReadingClockApp, page: BookPage, st: Settings) {
             }
         }
     }
-    if (typing) HoursSheet(st.hoursAWeek, onSave = { pick(TimeBasis.CUSTOM, hours = it) }, onDismiss = { typing = false })
+    if (typing) HoursSheet(st.minutesAWeek, onSave = { pick(TimeBasis.CUSTOM, minutes = it) }, onDismiss = { typing = false })
 }
 
 /** A small grey choice under a row's title. Its touch area is 48dp high and reaches up over the title, to keep the two together. */
@@ -239,15 +239,33 @@ private fun QuietMenu(options: List<String>, chosen: Int, clickLabel: String, on
     }
 }
 
+/** Hours a week, also parts of one: "1.5" or "1,5", shown again the way the phone writes it. */
 @Composable
-private fun HoursSheet(hours: Int?, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(hours?.toString() ?: "") }
-    val typed = text.toIntOrNull()?.takeIf { it in Settings.HOURS_A_WEEK }
+private fun HoursSheet(minutes: Int?, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
+    val separator = remember { if (DecimalFormatSymbols.getInstance().decimalSeparator == ',') ',' else '.' }
+    // Selected, so that typing replaces the hours set before.
+    var field by remember {
+        val before = minutes?.let { WeekHours.text(it, separator) } ?: ""
+        mutableStateOf(TextFieldValue(before, TextRange(0, before.length)))
+    }
+    val typed = WeekHours.minutes(field.text)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AppSheet(onDismiss, scrolls = true) {
         SheetTitle("Reading time")
-        PageField("Hours a week", text, { text = it }, Modifier.focusRequester(focus), digits = 2)
+        OutlinedTextField(
+            value = field, onValueChange = { if (WeekHours.fits(it.text)) field = it },
+            label = { Text("Hours a week", style = Type.caption) },
+            singleLine = true, textStyle = Type.body,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+        // In hours and minutes, since 1.30 is easily typed for an hour and a half.
+        if (typed != null) Text(aWeek(typed * 60L), style = Type.caption, color = tokens.inkSecondary, modifier = Modifier.padding(top = 8.dp))
+        else if (field.text.isNotEmpty()) Text(
+            "Between ${WeekHours.text(WeekHours.MINUTES.first, separator)} and ${WeekHours.text(WeekHours.MINUTES.last, separator)}",
+            style = Type.caption, color = tokens.accent, modifier = Modifier.padding(top = 8.dp),
+        )
         SheetButtons(onDelete = null, saveLabel = "Save", saveEnabled = typed != null) {
             typed?.let(onSave)
             onDismiss()

@@ -3,7 +3,6 @@ package app.readingclock.domain
 import app.readingclock.ui.formatClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,7 +37,6 @@ class TimerSnapshotTest {
         assertEquals(goal * 1000, s.remainingMs(0))
         assertEquals(0f, s.progress(0))
         assertFalse(s.isRunning)
-        assertNull(s.goalReachedEpochMs())
     }
 
     @Test
@@ -63,16 +61,10 @@ class TimerSnapshotTest {
         // Nothing logged before, two minutes running, half a minute taken off.
         val s = snap(loggedMs = -30_000, runningSince = 5_000_000).copy(runningAdjustedMs = -30_000)
         assertEquals(90_000, s.readMs(5_000_000 + 2 * minute))
-        assertEquals(5_000_000 + goal * 1000 + 30_000, s.goalReachedEpochMs())
+        assertEquals("the goal is half a minute later", 0, s.remainingMs(5_000_000 + goal * 1000 + 30_000))
+        assertEquals(1, s.remainingMs(5_000_000 + goal * 1000 + 29_999))
         assertEquals(5_030_000L, s.runningCountsFromEpochMs)
         assertEquals("Reading · 1m", runningLine(s.runningCountsFromEpochMs!!, 5_000_000 + 2 * minute))
-    }
-
-    @Test
-    fun goalReachedTimeAccountsForLoggedTime() {
-        val start = 5_000_000L
-        val s = snap(loggedMs = 100 * minute, runningSince = start)
-        assertEquals(start + 20 * minute, s.goalReachedEpochMs())
     }
 
     @Test
@@ -108,7 +100,6 @@ class TimerSnapshotTest {
             assertFalse(s.isPastGoal(minute))
             assertEquals(0, s.overtimeMs(minute))
             assertEquals(0f, s.progress(minute))
-            assertNull(s.goalReachedEpochMs())
         }
     }
 

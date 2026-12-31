@@ -45,7 +45,7 @@ data class TimerSnapshot(
     val activeBookId: Long?,
     val activeBookTitle: String?,
     val activeBookSpineColor: String?,
-    /** Quick-adjust step from settings (30s by default). */
+    /** What − and + change at a tap, from settings. */
     val stepSeconds: Long,
     /** Whether the ongoing notification is switched on in Settings. */
     val showNotification: Boolean = true,
@@ -96,10 +96,6 @@ data class TimerSnapshot(
     /** Ring fill, 0.0 to 1.0. Without a goal there is nothing to fill: the ring stays an empty track. */
     fun progress(nowEpochMs: Long): Float =
         if (!hasGoal) 0f else (readMs(nowEpochMs).toFloat() / goalMs).coerceIn(0f, 1f)
-
-    /** When the running clock reaches (or reached) the goal, in epoch ms. Null when paused or without a goal. */
-    fun goalReachedEpochMs(): Long? =
-        if (!hasGoal) null else runningSinceEpochMs?.let { it + (goalMs - loggedMs) }
 
     /**
      * What must be redrawn while the clock runs untouched. Paused, past the goal or without one:

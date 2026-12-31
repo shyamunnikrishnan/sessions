@@ -46,7 +46,7 @@ class BookPageTest {
         val sessions = listOf(read(2, 31), read(1, 61), read(0, 91), read(2, bookId = 2), read(1, bookId = 2), read(0, bookId = 2))
         assertEquals(14 * 3600L, page(book(), sessions, Settings(timeBasis = TimeBasis.ALL)).weekSeconds)
         assertEquals(today.plusDays(4), page(book(), sessions, Settings(timeBasis = TimeBasis.ALL)).finish!!.day)
-        assertEquals(today.plusDays(17), page(book(), sessions, Settings(timeBasis = TimeBasis.CUSTOM, hoursAWeek = 3)).finish!!.day)
+        assertEquals(today.plusDays(17), page(book(), sessions, Settings(timeBasis = TimeBasis.CUSTOM, minutesAWeek = 180)).finish!!.day)
         // No hours typed yet: as if the book had been chosen.
         assertEquals(TimeBasis.BOOK, page(book(), sessions, Settings(timeBasis = TimeBasis.CUSTOM)).basis)
     }
@@ -130,7 +130,7 @@ class BookPageTest {
         assertTrue(p.graph!!.usualFinish!!.epochMs < p.graph!!.finish!!.epochMs)
         // Slower than this book: later. The reading time counts for both alike.
         assertEquals(10.5, page(b, s, speed = 100).usualFinish!!.days, 0.01)
-        assertEquals(10.5, page(b, s, Settings(timeBasis = TimeBasis.CUSTOM, hoursAWeek = 7), speed = 100).usualFinish!!.days, 0.01)
+        assertEquals(10.5, page(b, s, Settings(timeBasis = TimeBasis.CUSTOM, minutesAWeek = 420), speed = 100).usualFinish!!.days, 0.01)
     }
 
     @Test fun `no finish at the usual speed without all it takes`() {
@@ -209,5 +209,49 @@ class BookPageTest {
         val old = page(b, listOf(read(50, 51), read(49, 101)), speed = 200)
         assertEquals(UsualLine.SO_FAR, old.usualLine(UsualLine.AHEAD))
         assertNull(page(book(), listOf(read(1, 61)), speed = 200).usualLine(UsualLine.AHEAD))
+    }
+
+    @Test fun `the line that shows is always one of those to choose from`() {
+        val b = book(words = 90_000)
+        val both = page(b, listOf(read(2, 31), read(1, 61), read(0, 91)), speed = 200)
+        val old = page(b, listOf(read(50, 51), read(49, 101)), speed = 200)
+        val none = page(book(), listOf(read(1, 61)), speed = 200)
+        assertEquals(listOf(UsualLine.SO_FAR), old.usualLines)
+        assertEquals(emptyList<UsualLine>(), none.usualLines)
+        for (line in UsualLine.entries) {
+            val on = Settings(showUsualSpeed = true, usualLine = line)
+            assertEquals(line, both.usualShown(on))
+            assertEquals(UsualLine.SO_FAR, old.usualShown(on))
+            assertNull(none.usualShown(on))
+            for (p in listOf(both, old, none)) assertNull(p.usualShown(on.copy(showUsualSpeed = false)))
+        }
+    }
+
+    @Test fun `an hour and a half a week`() {
+        val p = page(book(), listOf(read(2, 31), read(1, 61), read(0, 91)), Settings(timeBasis = TimeBasis.CUSTOM, minutesAWeek = 90))
+        assertEquals(5400L, p.weekSeconds)
+        // Seven hours to go: 32 days and a bit.
+        assertEquals(32.7, p.finish!!.days, 0.1)
+        // Half an hour a week for a long book.
+        val long = page(book(total = 1500), listOf(read(2, 31), read(1, 61), read(0, 91)), Settings(timeBasis = TimeBasis.CUSTOM, minutesAWeek = 30))
+        assertNull(long.finish)
+        assertEquals(NoDate.FAR_OFF, long.noDate)
+    }
+
+    @Test fun `tapping the line that shows chooses nothing`() {
+        val old = page(book(words = 90_000), listOf(read(50, 51), read(49, 101)), speed = 200)
+        val on = Settings(showUsualSpeed = true, usualLine = UsualLine.AHEAD)
+        assertFalse(old.isAnotherLine(UsualLine.SO_FAR, on))
+        assertTrue(old.isAnotherLine(null, on))
+        assertFalse(old.isAnotherLine(null, on.copy(showUsualSpeed = false)))
+        assertTrue(old.isAnotherLine(UsualLine.SO_FAR, on.copy(showUsualSpeed = false)))
+    }
+
+    @Test fun `the usual speed's page has a number of its own unless it stands there already`() {
+        fun graph(speed: Int) = page(book(words = 90_000), listOf(read(1, 41)), speed = speed).graph!!
+        // 300 words a page: an hour gets 40 pages on at 200 words a minute.
+        assertEquals(41 to null, graph(200).run { usualPage to usualPageApart })
+        assertEquals(31 to 31, graph(150).run { usualPage to usualPageApart })
+        assertEquals("on the last page", 301 to null, graph(1500).run { usualPage to usualPageApart })
     }
 }

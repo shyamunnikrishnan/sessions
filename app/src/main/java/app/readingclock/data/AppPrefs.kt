@@ -2,6 +2,7 @@ package app.readingclock.data
 
 import android.content.Context
 import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -19,11 +20,25 @@ import app.readingclock.domain.QuietRecord
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
 import app.readingclock.domain.UsualLine
+import app.readingclock.domain.WeekHours
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
+
+private val MINUTES_A_WEEK = intPreferencesKey("minutes_a_week")
+
+/** Whole hours, as kept up to 2.0.1. Only read, until the time is set again. */
+private val HOURS_A_WEEK = intPreferencesKey("hours_a_week")
+
+internal fun Preferences.minutesAWeek(): Int? = this[MINUTES_A_WEEK] ?: this[HOURS_A_WEEK]?.let { it * 60 }
+
+/** The old hours go with it, or they would come back once the minutes are cleared. */
+internal fun MutablePreferences.setMinutesAWeek(minutes: Int?) {
+    remove(HOURS_A_WEEK)
+    if (minutes == null) remove(MINUTES_A_WEEK) else this[MINUTES_A_WEEK] = minutes
+}
 
 private val Context.dataStore by preferencesDataStore(name = "app_prefs", produceMigrations = { listOf(GoalSwitchAtStart(it)) })
 
@@ -64,7 +79,7 @@ data class Settings(
     val ongoingNotification: Boolean = true,
     /** False = read without a daily goal; [goalSeconds] is kept for when it is switched back on. */
     val goalEnabled: Boolean = true,
-    /** Main number: true = time read, counting up; false = time left to the goal. */
+    /** What the clock shows: true = time read, counting up; false = time left to the goal. */
     val countUp: Boolean = false,
     /** Offer to note the page after stopping the timer. */
     val pagePrompt: Boolean = false,
@@ -87,7 +102,7 @@ data class Settings(
     val timeBasis: TimeBasis = TimeBasis.BOOK,
     val timeSpan: TimeSpan = TimeSpan.FOUR_WEEKS,
     /** For [TimeBasis.CUSTOM]; null = never set. */
-    val hoursAWeek: Int? = null,
+    val minutesAWeek: Int? = null,
     /** Show in a book's graph where the usual speed leads. */
     val showUsualSpeed: Boolean = false,
     /** Which of the two lines that is. */
@@ -114,7 +129,8 @@ data class Settings(
         fun stepOf(stored: Long?): Long = stored?.takeIf { it in STEPS } ?: DEFAULT_STEP_SECONDS
         const val DEFAULT_TIME_LEFT_AFTER_MIN = 60
         const val MIN_TIME_LEFT_AFTER_MIN = 30
-        /** What can be picked for [hoursAWeek]. */
+        /** What can be typed for [minutesAWeek], and in whole hours up to 2.0.1. */
+        val MINUTES_A_WEEK = WeekHours.MINUTES
         val HOURS_A_WEEK = 1..99
         const val DEFAULT_SHORT_BREAK_MIN = 5
         val SHORT_BREAKS = listOf(0, 2, 5, 10)
@@ -184,7 +200,6 @@ class AppPrefs(private val context: Context) {
         val ownReadingSpeed = booleanPreferencesKey("own_reading_speed")
         val timeBasis = stringPreferencesKey("time_basis")
         val timeSpan = stringPreferencesKey("time_span")
-        val hoursAWeek = intPreferencesKey("hours_a_week")
         val showUsualSpeed = booleanPreferencesKey("show_usual_speed")
         val usualLine = stringPreferencesKey("usual_line")
         val paceInWords = booleanPreferencesKey("pace_in_words")
@@ -226,12 +241,17 @@ class AppPrefs(private val context: Context) {
     }
     suspend fun setShowUsualSpeed(on: Boolean) = edit { it[Keys.showUsualSpeed] = on }
     suspend fun setUsualLine(line: UsualLine) = edit { it[Keys.usualLine] = line.name }
+    /** Shows [line], or neither when null; the one chosen before is then kept. */
+    suspend fun showUsualLine(line: UsualLine?) = edit {
+        it[Keys.showUsualSpeed] = line != null
+        if (line != null) it[Keys.usualLine] = line.name
+    }
     suspend fun setPaceInWords(on: Boolean) = edit { it[Keys.paceInWords] = on }
     suspend fun setShortBreakMinutes(value: Int) = edit { it[Keys.shortBreak] = value }
-    suspend fun setReadingTime(basis: TimeBasis, span: TimeSpan, hoursAWeek: Int?) = edit {
+    suspend fun setReadingTime(basis: TimeBasis, span: TimeSpan, minutesAWeek: Int?) = edit {
         it[Keys.timeBasis] = basis.name
         it[Keys.timeSpan] = span.name
-        if (hoursAWeek == null) it.remove(Keys.hoursAWeek) else it[Keys.hoursAWeek] = hoursAWeek
+        it.setMinutesAWeek(minutesAWeek)
     }
     suspend fun setPagesHintClosedDay(dayKey: String) = edit { it[Keys.pagesHintClosedDay] = dayKey }
 
@@ -395,7 +415,7 @@ class AppPrefs(private val context: Context) {
         ownReadingSpeed = this[Keys.ownReadingSpeed] ?: false,
         timeBasis = named(this[Keys.timeBasis], TimeBasis.BOOK),
         timeSpan = named(this[Keys.timeSpan], TimeSpan.FOUR_WEEKS),
-        hoursAWeek = this[Keys.hoursAWeek],
+        minutesAWeek = minutesAWeek(),
         showUsualSpeed = this[Keys.showUsualSpeed] ?: false,
         usualLine = named(this[Keys.usualLine], UsualLine.AHEAD),
         paceInWords = this[Keys.paceInWords] ?: false,

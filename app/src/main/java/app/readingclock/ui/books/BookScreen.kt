@@ -93,6 +93,8 @@ fun BookScreen(
 ) {
     BackHandler(onBack = onBack)
     var sheet by remember { mutableStateOf<BookSheet?>(null) }
+    /** The graph has the number of the page the usual speed would have led to; otherwise the details say it. */
+    var usualInGraph by remember { mutableStateOf(true) }
     var details by rememberSaveable { mutableStateOf(false) }
     /** The list of sessions is open, in place of the page. */
     var sessions by rememberSaveable { mutableStateOf(false) }
@@ -140,8 +142,8 @@ fun BookScreen(
             if (reading) {
                 Heading(book, page?.progress?.pageText)
                 if (page != null) {
-                    Projected(page, data, usual = if (details && data.settings.showUsualSpeed) page.usualLine(data.settings.usualLine) else null, onAddPages = { sheet = BookSheet.NotePage(null, book.id) })
-                    BookDetails(app, book, page, data, details, { details = !details }, onSessions = { sessions = true }) { sheet = BookSheet.Edit(book, toWords = it) }
+                    Projected(page, data, usual = if (details) page.usualShown(data.settings) else null, onUsualPage = { usualInGraph = it }, onAddPages = { sheet = BookSheet.NotePage(null, book.id) })
+                    BookDetails(app, book, page, data, usualInGraph, details, { details = !details }, onSessions = { sessions = true }) { sheet = BookSheet.Edit(book, toWords = it) }
                 }
             } else {
                 Heading(book, if (book.status == BookStatus.ARCHIVED) remember(data) { Pages.progress(book, data.sessions)?.pageText } else null)
@@ -196,7 +198,7 @@ private fun Heading(book: Book, pageText: String?) {
 }
 
 @Composable
-private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onAddPages: () -> Unit) {
+private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onUsualPage: (Boolean) -> Unit, onAddPages: () -> Unit) {
     val t = tokens
     val st = data.settings
     val left = page.secondsLeft
@@ -232,14 +234,14 @@ private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onAd
     if (page.asksForPages) TextAction(if (left == null) "Add pages to see when you'll finish" else "Add pages", onAddPages, Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).flushStart())
     page.graph?.let {
         Spacer(Modifier.height(12.dp))
-        BookGraph(it, page.finish, page.usualFinish, data, usual)
+        BookGraph(it, page.finish, page.usualFinish, data, usual, onUsualPage)
     }
     Spacer(Modifier.height(28.dp))
 }
 
 /** [PagesGraph] with its dates and what a screen reader hears. */
 @Composable
-private fun BookGraph(graph: PageGraph, finish: Finish?, usualFinish: Finish?, data: HistoryData, usual: UsualLine?) {
+private fun BookGraph(graph: PageGraph, finish: Finish?, usualFinish: Finish?, data: HistoryData, usual: UsualLine?, onUsualPage: (Boolean) -> Unit) {
     val zone = ZoneId.systemDefault()
     fun dayKey(ms: Long) = DayRules.dayKey(ms, zone, data.settings.resetHour)
     // The finish dates also allow for the time of day.
@@ -260,5 +262,6 @@ private fun BookGraph(graph: PageGraph, finish: Finish?, usualFinish: Finish?, d
             graph.usualSoFar?.takeIf { usual == UsualLine.SO_FAR }?.let { "page ${it.last().page.roundToInt()} today at your usual speed" },
             graph.usualFinish?.takeIf { usual == UsualLine.AHEAD }?.let { "page ${it.page.roundToInt()} around ${day(it)} at your usual speed" },
         ).joinToString(),
+        onUsualPage = onUsualPage,
     )
 }

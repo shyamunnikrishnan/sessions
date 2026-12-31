@@ -168,7 +168,7 @@ class TimerRepository(
         prefs.setGoalEnabled(enabled)
     }
 
-    /** Main number: time read (true) or time left (false). */
+    /** What the clock shows: time read (true) or time left (false). */
     suspend fun setCountUp(countUp: Boolean) = mutex.withLock { prefs.setCountUp(countUp) }
 
     private suspend fun storeGoal(settings: Settings) = db.withTransaction {

@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.room.Room
 import app.readingclock.domain.AccentSource
 import app.readingclock.domain.PaceFrom
+import app.readingclock.domain.TimeBasis
+import app.readingclock.domain.TimeSpan
+import app.readingclock.domain.UsualLine
 import app.readingclock.timer.TimerRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -63,7 +66,25 @@ class RestoreTest {
         prefs.setResetHour(3)
         prefs.setActiveBookId(1)
         prefs.setPaceFrom(PaceFrom.LAST_200)
+        prefs.setReadingTime(TimeBasis.CUSTOM, TimeSpan.SEVEN_DAYS, 90)
+        prefs.showUsualLine(UsualLine.SO_FAR)
         prefs.setAccent(AccentSource.OWN, "#3E5B6B")
+    }
+
+    @Test fun aBackupWithoutHoursClearsThoseOnThePhone() = runBlocking {
+        prefs.setReadingTime(TimeBasis.BOOK, TimeSpan.FOUR_WEEKS, null)
+        val without = saved()
+        prefs.setReadingTime(TimeBasis.CUSTOM, TimeSpan.FOUR_WEEKS, 90)
+        restoredOverSomethingElse(without)
+        assertNull(prefs.current().minutesAWeek)
+    }
+
+    @Test fun switchingTheUsualLineOffKeepsWhichOneItWas() = runBlocking {
+        assertEquals(true to UsualLine.SO_FAR, prefs.current().run { showUsualSpeed to usualLine })
+        prefs.showUsualLine(null)
+        assertEquals(false to UsualLine.SO_FAR, prefs.current().run { showUsualSpeed to usualLine })
+        prefs.showUsualLine(UsualLine.AHEAD)
+        assertEquals(true to UsualLine.AHEAD, prefs.current().run { showUsualSpeed to usualLine })
     }
 
     private data class All(val books: List<Book>, val reads: List<PastRead>, val sessions: List<Session>, val adjustments: List<Adjustment>, val goals: List<DailyGoal>, val settings: Settings)

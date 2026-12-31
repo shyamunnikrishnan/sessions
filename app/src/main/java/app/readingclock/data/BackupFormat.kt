@@ -7,6 +7,7 @@ import app.readingclock.domain.Rgb
 import app.readingclock.domain.TimeBasis
 import app.readingclock.domain.TimeSpan
 import app.readingclock.domain.UsualLine
+import app.readingclock.domain.WeekHours
 import app.readingclock.domain.fitted
 import org.json.JSONArray
 import org.json.JSONException
@@ -105,7 +106,9 @@ object BackupFormat {
                 .put("pace_in_words", data.settings.paceInWords)
                 .put("short_break_minutes", data.settings.shortBreakMinutes)
                 .put("time_span", data.settings.timeSpan.name)
-                .putNullable("hours_a_week", data.settings.hoursAWeek),
+                // Up to 2.0.1 only whole hours are read.
+                .putNullable("hours_a_week", data.settings.minutesAWeek?.let(WeekHours::wholeHours))
+                .putNullable("minutes_a_week", data.settings.minutesAWeek),
         )
         .put(
             "books",
@@ -298,7 +301,9 @@ object BackupFormat {
             usualLine = named(s.textOrNull("usual_line"), UsualLine.AHEAD),
             paceInWords = !s.isNull("pace_in_words") && s.getBoolean("pace_in_words"),
             timeSpan = named(s.textOrNull("time_span"), TimeSpan.FOUR_WEEKS),
-            hoursAWeek = s.intOrNull("hours_a_week")?.takeIf { it in Settings.HOURS_A_WEEK },
+            // The minutes are not in backups made before 2.0.2.
+            minutesAWeek = (s.opt("minutes_a_week") as? Int)?.takeIf { it in Settings.MINUTES_A_WEEK }
+                ?: s.intOrNull("hours_a_week")?.takeIf { it in Settings.HOURS_A_WEEK }?.let { it * 60 },
             // Not in backups made before 2.0.
             shortBreakMinutes = s.intOrNull("short_break_minutes")?.takeIf { it in Settings.SHORT_BREAKS } ?: Settings.DEFAULT_SHORT_BREAK_MIN,
         )
