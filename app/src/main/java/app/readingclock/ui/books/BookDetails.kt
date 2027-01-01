@@ -1,7 +1,10 @@
 package app.readingclock.ui.books
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -32,16 +37,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +61,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.readingclock.R
 import app.readingclock.ReadingClockApp
@@ -88,17 +98,23 @@ import app.readingclock.ui.theme.Type
 import app.readingclock.ui.theme.tokens
 import java.text.DecimalFormatSymbols
 import java.time.LocalDate
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /**
  * Under a book's graph, and closed at first: everything about a book being read that its page leaves
  * out. Each section stands alone and shows only when it has something to say. [usualInGraph] says whether
- * the graph has the number of the page the usual speed would have led to.
+ * the graph has the number of the page the usual speed would have led to. Whatever comes through [toReadingTime]
+ * brings that row into view and marks it for a moment.
  */
 @Composable
 internal fun BookDetails(
     app: ReadingClockApp, book: Book, page: BookPage, data: HistoryData,
-    usualInGraph: Boolean, open: Boolean, onToggle: () -> Unit, onSessions: () -> Unit, onEdit: (toWords: Boolean) -> Unit,
+    usualInGraph: Boolean, toReadingTime: Channel<Unit>, open: Boolean, onToggle: () -> Unit, onSessions: () -> Unit, onEdit: (toWords: Boolean) -> Unit,
 ) {
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "arrow")
     Row(
@@ -119,7 +135,8 @@ internal fun BookDetails(
                 Hairline()
             }
             if (page.secondsLeft != null) {
-                ReadingTime(app, page, data.settings)
+                val marked = rememberMark(toReadingTime) { transition.currentState == EnterExitState.Visible }
+                ReadingTime(app, page, data.settings, marked)
                 Hairline()
                 FinishBy(page.secondsLeft, LocalDate.parse(data.todayKey))
                 Hairline()
@@ -185,16 +202,38 @@ private fun SubHeading(title: String, caption: String? = null, action: String? =
     }
 }
 
+/**
+ * For a row that something above leads to. Each of the [calls], once the row is [settled] in its place, brings it
+ * into view and tints it for about a second. A call is used up by that, so nothing shows it a second time.
+ */
+@Composable
+private fun rememberMark(calls: Channel<Unit>, settled: () -> Boolean): Modifier {
+    val row = remember { BringIntoViewRequester() }
+    val strength = remember { Animatable(0f) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val room = with(LocalDensity.current) { 16.dp.toPx() }
+    val tint = tokens.ringTrack
+    LaunchedEffect(calls) {
+        calls.receiveAsFlow().collectLatest {
+            snapshotFlow(settled).first { it }
+            row.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + room))
+            strength.animateTo(1f, tween(150))
+            delay(600) // also with the phone's animations off, when the rest takes no time
+            strength.animateTo(0f, tween(500))
+        }
+    }
+    return Modifier.onSizeChanged { size = it }.bringIntoViewRequester(row).drawBehind { drawRect(tint, alpha = strength.value) }
+}
+
 /** "4h 10m a week" */
 internal fun aWeek(seconds: Long?): String = if (seconds == null) "None" else "${Durations.short((seconds + 30) / 60 * 60)} a week"
 
 /**
  * What finish dates go by, for every book: the reading time a week, and under it, quieter, whose it is
- * and over which days, or else that the user picked it. It is remembered, and the first view says so
- * when it isn't the usual.
+ * and over which days, or else that the user picked it. It is remembered, and the first view says so.
  */
 @Composable
-private fun ReadingTime(app: ReadingClockApp, page: BookPage, st: Settings) {
+private fun ReadingTime(app: ReadingClockApp, page: BookPage, st: Settings, mark: Modifier) {
     var typing by remember { mutableStateOf(false) }
     val own = page.basis == TimeBasis.CUSTOM
     val spans = TimeSpan.entries
@@ -202,7 +241,7 @@ private fun ReadingTime(app: ReadingClockApp, page: BookPage, st: Settings) {
     fun pick(basis: TimeBasis = page.basis, span: TimeSpan = st.timeSpan, minutes: Int? = st.minutesAWeek) {
         app.appScope.launch { app.prefs.setReadingTime(basis, span, minutes) }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 2.dp)) {
+    Column(mark.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 2.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Reading time", style = Type.body, color = tokens.inkPrimary, modifier = Modifier.padding(end = 12.dp))
             Text(aWeek(page.weekSeconds), style = Type.bodyBold, color = tokens.inkPrimary)

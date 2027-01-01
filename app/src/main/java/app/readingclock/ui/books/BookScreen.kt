@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,14 +46,12 @@ import app.readingclock.data.BookStatus
 import app.readingclock.domain.BookPage
 import app.readingclock.domain.DayRules
 import app.readingclock.domain.Finish
+import app.readingclock.domain.GoingBy
 import app.readingclock.domain.GraphPoint
-import app.readingclock.domain.NoDate
 import app.readingclock.domain.PageGraph
 import app.readingclock.domain.Pages
 import app.readingclock.domain.ReadingSpeed
 import app.readingclock.domain.Reads
-import app.readingclock.domain.TimeBasis
-import app.readingclock.domain.TimeSpan
 import app.readingclock.domain.UsualLine
 import app.readingclock.ui.BackButton
 import app.readingclock.ui.BookCover
@@ -75,6 +74,7 @@ import app.readingclock.ui.theme.tokens
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import kotlinx.coroutines.channels.Channel
 
 /**
  * The page of one book, opened from Books or Today. While it is being read: when it will be finished,
@@ -93,6 +93,8 @@ fun BookScreen(
 ) {
     BackHandler(onBack = onBack)
     var sheet by remember { mutableStateOf<BookSheet?>(null) }
+    /** Taps on what the finish date goes by, each of which shows the reading time in the details once. */
+    val toReadingTime = remember { Channel<Unit>(Channel.CONFLATED) }
     /** The graph has the number of the page the usual speed would have led to; otherwise the details say it. */
     var usualInGraph by remember { mutableStateOf(true) }
     var details by rememberSaveable { mutableStateOf(false) }
@@ -142,8 +144,8 @@ fun BookScreen(
             if (reading) {
                 Heading(book, page?.progress?.pageText)
                 if (page != null) {
-                    Projected(page, data, usual = if (details) page.usualShown(data.settings) else null, onUsualPage = { usualInGraph = it }, onAddPages = { sheet = BookSheet.NotePage(null, book.id) })
-                    BookDetails(app, book, page, data, usualInGraph, details, { details = !details }, onSessions = { sessions = true }) { sheet = BookSheet.Edit(book, toWords = it) }
+                    Projected(page, data, usual = if (details) page.usualShown(data.settings) else null, onUsualPage = { usualInGraph = it }, onGoingBy = { details = true; toReadingTime.trySend(Unit) }, onAddPages = { sheet = BookSheet.NotePage(null, book.id) })
+                    BookDetails(app, book, page, data, usualInGraph, toReadingTime, details, { details = !details }, onSessions = { sessions = true }) { sheet = BookSheet.Edit(book, toWords = it) }
                 }
             } else {
                 Heading(book, if (book.status == BookStatus.ARCHIVED) remember(data) { Pages.progress(book, data.sessions)?.pageText } else null)
@@ -198,36 +200,27 @@ private fun Heading(book: Book, pageText: String?) {
 }
 
 @Composable
-private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onUsualPage: (Boolean) -> Unit, onAddPages: () -> Unit) {
+private fun Projected(page: BookPage, data: HistoryData, usual: UsualLine?, onUsualPage: (Boolean) -> Unit, onGoingBy: () -> Unit, onAddPages: () -> Unit) {
     val t = tokens
     val st = data.settings
     val left = page.secondsLeft
-    if (left != null) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp).semantics(mergeDescendants = true) {}) {
-        val timeLeft = "About ${Pages.roughly(left)} left"
-        val finish = page.finish
-        if (finish != null) {
-            Text("Finish around", style = Type.caption, color = t.inkSecondary)
-            Text(formatFinishDay(finish.day, LocalDate.parse(data.todayKey)), style = Type.dial, color = t.inkPrimary)
-            Text(timeLeft, style = Type.body, color = t.inkSecondary)
-        } else {
-            Text(timeLeft, style = Type.title, color = t.inkPrimary)
-            Text(
-                when (page.noDate) {
-                    NoDate.NOT_STARTED -> "Not started"
-                    NoDate.FAR_OFF -> "More than a year away"
-                    else -> "Nothing read in the ${st.timeSpan.label}"
-                },
-                style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(top = 4.dp),
-            )
+    if (left != null) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) {
+        val goingBy = GoingBy.of(page.basis, st.timeSpan, page.noDate, aWeek(page.weekSeconds))
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            val timeLeft = "About ${Pages.roughly(left)} left"
+            val finish = page.finish
+            if (finish != null) {
+                Text("Finish around", style = Type.caption, color = t.inkSecondary)
+                Text(formatFinishDay(finish.day, LocalDate.parse(data.todayKey)), style = Type.dial, color = t.inkPrimary)
+                Text(timeLeft, style = Type.body, color = t.inkSecondary)
+            } else Text(timeLeft, style = Type.title, color = t.inkPrimary)
+            goingBy.noDate?.let { Text(it, style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(top = 4.dp)) }
         }
-        // Chosen in the details, for every book: a date must not change without a word.
-        if (page.basis != TimeBasis.BOOK || st.timeSpan != TimeSpan.FOUR_WEEKS) Text(
-            "Going by " + when (page.basis) {
-                TimeBasis.BOOK -> "the ${st.timeSpan.label}"
-                TimeBasis.ALL -> "all reading, ${st.timeSpan.label}"
-                TimeBasis.CUSTOM -> aWeek(page.weekSeconds)
-            },
-            style = Type.caption, color = t.inkSecondary, modifier = Modifier.padding(top = 4.dp),
+        // Looks like the text around it. Its touch area reaches past it, but not over a button close by.
+        Text(
+            goingBy.line, style = Type.caption, color = t.inkSecondary,
+            modifier = Modifier.padding(top = 4.dp).offset(x = -4.dp).clip(RoundedCornerShape(4.dp))
+                .clickable(role = Role.Button, onClickLabel = "Change the reading time", onClick = onGoingBy).padding(horizontal = 4.dp),
         )
     }
     // Without any time left to show there is no date either, and the line stands in its place.
