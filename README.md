@@ -2,132 +2,75 @@
   <img src="docs/images/icon.svg" width="112" alt="">
   <h1>Sessions</h1>
   <p><strong>A quiet reading timer for Android, made for your home screen.</strong></p>
-  <p>
-    <a href="https://github.com/shyamunnikrishnan/sessions/releases/latest"><img src="https://img.shields.io/github/v/release/shyamunnikrishnan/sessions?label=release&labelColor=1C1714&color=EC7854" alt="Latest release"></a>
-    <img src="https://img.shields.io/badge/Android-12%2B-EC7854?labelColor=1C1714" alt="Android 12 or later">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/shyamunnikrishnan/sessions?labelColor=1C1714&color=EC7854" alt="License"></a>
-  </p>
-  <p>
-    <a href="#download">Download</a> ·
-    <a href="#features">Features</a> ·
-    <a href="#privacy">Privacy</a> ·
-    <a href="#build-it-yourself">Build</a> ·
-    <a href="#contributing">Contributing</a>
-  </p>
+  <p><a href="https://github.com/shyamunnikrishnan/sessions/releases/latest"><strong>Download</strong></a> · Android 12 or later · free and open source</p>
 </div>
 
-Tap play when you open your book and pause when you put it down. Sessions keeps the time, remembers where you are, and shows how your day, week and year of reading add up. There are no ads, accounts, badges or nagging notifications.
+Tap play when you open your book and pause when you put it down. Sessions keeps the time, remembers your page, and estimates when you'll finish. No ads, no account, no streaks to keep up.
 
 <p align="center">
-  <img src="docs/images/widgets.png" width="32%" alt="The widgets on a home screen">
-  <img src="docs/images/today.png" width="32%" alt="Today: the clock and the books being read">
-  <img src="docs/images/book.png" width="32%" alt="The page of a book, with its finish date and pages over time">
+  <img src="docs/images/widgets.png" width="32%" alt="Two of the widgets on a home screen, with the clock running">
+  <img src="docs/images/book.png" width="32%" alt="The page of a book: when you'll finish it, the time left, and a graph of pages over time">
+  <img src="docs/images/history.png" width="32%" alt="A week of reading, each day a line in the colours of its books">
 </p>
-<p align="center">
-  <img src="docs/images/books.png" width="32%" alt="Books: those being read, and the covers of the finished ones by year">
-  <img src="docs/images/history.png" width="32%" alt="History: a week, with each day as a line in the colours of its books">
-  <img src="docs/images/share.png" width="32%" alt="Sharing a year as a picture">
-</p>
-
-## Features
-
-**The clock**
-- Start, pause and adjust it from the app, a widget or the notification. They always agree.
-- Interrupted? Press play again within a few minutes and the same session goes on, without the break.
-- Count down to a daily goal, or simply count up. Goals are optional.
-- Turn on Do Not Disturb while you read, if you like. It goes off again when you stop.
-- Your day can end later than midnight, so late-night reading counts for the right day.
-
-**Four widgets**
-- Small, wide, tall and large, all with a live clock and a play button.
-- The larger ones add your current book and the last seven days.
-
-**Your books**
-- Search [Open Library](https://openlibrary.org), add a book by hand, or import your currently-reading shelf from a Goodreads export.
-- All of them in one tab: the ones you're reading, the covers of those you finished, year by year, and archived ones.
-- Use a found cover, a photo of your own copy, or a spine colour.
-- Read a book again without losing the first time.
-
-**When you'll finish**
-- Note the page you're on, and each book's page shows how much reading is left, around when you'll finish, and your pages over time.
-- Pick a date to finish by and see how much reading a day it takes.
-- Skip the notes, an introduction or pages in the middle, and they don't count as left to read.
-- Go back and read a chapter again: it counts for your pace, and you don't lose your place in the book.
-- Add word counts to two or more finished books, and the app works out your reading speed in words a minute.
-
-**Looking back**
-- History by week, with each day as a line in the colours of its books, and by month, down to each session, which you can edit. Forgot to start the clock? Add a session to any day.
-- A summary when you finish a book: time, days, sessions and pages an hour.
-- Stats for each year and for all time: weeks, times of day, milestones, most-read books, languages, and every book you finished as a wall of covers.
-- A short report for each month.
-- Share a finished book, a month, a year or all time as a picture, made on your phone. A book can stand on the colour of its cover, and a year can be shown without its covers.
-
-**Your data stays yours**
-- Save everything to one file, or let the app save a weekly copy to a folder you choose. A restore can be undone for a week.
-- Export your days and sessions as CSV.
-
-It follows your light or dark theme, works with large text, and has one accent colour: orange, another you pick, or one that follows the book you're reading.
 
 ## Download
 
-Get the latest APK from [Releases](https://github.com/shyamunnikrishnan/sessions/releases/latest) and open it on a phone with Android 12 or later. Android may ask you to allow installs from your browser or file manager.
+**[Get the latest APK](https://github.com/shyamunnikrishnan/sessions/releases/latest)** and open it on your phone. Android may ask you to allow installs from your browser, as Sessions isn't on Google Play. All of its code is here to read, and your reading history stays on your phone.
 
-For updates, add this repository's address to [Obtainium](https://github.com/ImranR98/Obtainium), or watch the repository for releases.
+For updates, add this page's address to [Obtainium](https://github.com/ImranR98/Obtainium), an app that updates apps from GitHub.
 
-To check that an APK is genuine, its signing certificate has this SHA-256 fingerprint:
+<details>
+<summary>Check that an APK is genuine</summary>
+
+Run `apksigner verify --print-certs Sessions.apk` with the name of your file. The SHA-256 fingerprint of the certificate must be:
 
 ```
 3b007c7cbb5c3a2c4feeb04c77aac31c4b68c116e42134f396aee2642b24df52
 ```
 
+</details>
+
+## What it does
+
+- **Times your reading.** Start from a widget or the app, and pause from the notification too. Interrupted? Press play again within a few minutes and the session goes on, without the break. Count up, or down to a daily goal.
+- **Lives on your home screen.** Four widgets, from a small clock to one with your book and your last seven days.
+- **Tells you when you'll finish.** Note your page now and then, and each book shows the time left, a likely date and your pages over time. Or pick a date, and see how much reading a day it takes.
+- **Looks back.** Every session by week and month, stats for each year, and your finished books as a wall of covers. Share a finished book, a month or a year as a picture. Forgot to start the clock? Add the session later.
+- **Is easy on the battery.** No service runs while you read: Android's own clock counts the seconds. [How that works](docs/battery_optimization_guide.md)
+- **Looks the way you like.** Light or dark, with one accent colour: orange, your own, or your book's.
+- **Leaves your data with you.** Save everything to one file, or let the app do it every week. Export your days and sessions as CSV.
+
+<p align="center">
+  <img src="docs/images/today.png" width="32%" alt="Today in light mode: the clock and the books being read">
+  <img src="docs/images/books.png" width="32%" alt="Books: those being read, and the covers of the finished ones">
+  <img src="docs/images/share.png" width="32%" alt="Sharing a finished book as a picture">
+</p>
+
+## Questions
+
+**Do I have to note pages?** No. Your time, history and stats work without them. Note them if you want to know when you'll finish.
+
+**Does it work with e-books and audiobooks?** Yes, it times any kind of reading. For a finish date it needs page numbers, such as those your e-reader shows.
+
+**Can I bring my books from Goodreads?** The ones you're reading now, from a Goodreads export. Others you can search for in the app or add by hand.
+
 ## Privacy
 
-Your reading history is stored on your phone. The app has no analytics and no server of its own. It uses the internet only for this:
+Your reading history is stored on your phone. The app has no analytics and no server of its own. It goes online only for [Open Library](https://openlibrary.org), which receives what you search for, and the title, author or ISBN of your books when the app looks up a cover, page count or language. It does some of that by itself. Links to Goodreads open in your browser or its app.
 
-- **Open Library** receives what you search for, and the title, author or ISBN of a book when the app looks up its cover, page count or language.
-- **Goodreads** opens in your browser when you tap one of its links. The app sends nothing in the background.
-
-If Android's own backup is switched on, your phone may include the app's data in it.
-
-## Build it yourself
-
-You need JDK 21 and the Android SDK (platform 37). Open the project in Android Studio, or run:
-
-```sh
-./gradlew testDebugUnitTest assembleDebug
-```
-
-The APK is in `app/build/outputs/apk/debug/`. More in [docs/BUILDING.md](docs/BUILDING.md), including release signing.
-
-### How it works
-
-Kotlin, Jetpack Compose with Material 3, Glance for the widgets, Room and DataStore for storage.
-
-No service runs while you read. The app stores when a session started, and Android's own chronometers count the seconds in the widget and notification, so the clock uses very little battery. Every tap goes through `TimerRepository`, the only code that changes the clock; then the notification, alarms and widgets are redrawn from the database.
-
-| Package | What it holds |
-| --- | --- |
-| `domain` | Plain rules and arithmetic, unit-tested: reading days, goals, pace, history, reports |
-| `data` | Database, settings, backups, and book lookups |
-| `timer` | The clock, its notification and alarms |
-| `ui` | The app's screens and sheets |
-| `widget` | The home-screen widgets |
-
-[docs/battery_optimization_guide.md](docs/battery_optimization_guide.md) explains how the clock runs without using the battery.
+Sessions may use the internet, show notifications and carry on after a restart. Do Not Disturb and exact alarms are used only if you allow them. If Android's own backup is on, your phone may include the app's data in it.
 
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/shyamunnikrishnan/sessions/issues). For a bug, please say which phone and Android version you use, and what you did just before.
+Bug reports and ideas are welcome in [Issues](https://github.com/shyamunnikrishnan/sessions/issues). For a bug, please say which phone and Android version you use, and what you did just before. Please open an issue before a larger pull request, so we can agree on it first.
 
-Please open an issue before a larger pull request, so we can agree on it first. Sessions is quiet on purpose: it will not get badges, streak pressure, book ratings, ads or an account.
+Ratings, badges and streaks won't be added: Sessions is quiet on purpose.
+
+It's written in Kotlin with Jetpack Compose. [docs/BUILDING.md](docs/BUILDING.md) explains how to build it and how the code is laid out.
 
 ## Credits
 
-- Book data and covers: [Open Library](https://openlibrary.org)
-- Fonts: [Inter](https://github.com/rsms/inter) and [Newsreader](https://github.com/productiontype/Newsreader), under the SIL Open Font License
-- Built with [Claude Code](https://claude.com/claude-code)
-
-Sessions is not affiliated with Goodreads or Open Library.
+Book data and covers come from [Open Library](https://openlibrary.org). The fonts are [Inter](https://github.com/rsms/inter) and [Newsreader](https://github.com/productiontype/Newsreader), under the SIL Open Font License. Built with [Claude Code](https://claude.com/claude-code). Sessions is not affiliated with Goodreads or Open Library.
 
 ## License
 

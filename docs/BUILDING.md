@@ -8,6 +8,20 @@ You need JDK 21 and the Android SDK (platform 37). Android Studio finds the SDK 
 ./gradlew assembleRelease     # shrunk, app/build/outputs/apk/release/
 ```
 
+## How the code is laid out
+
+Kotlin, Jetpack Compose with Material 3, Glance for the widgets, Room and DataStore for storage.
+
+| Package | What it holds |
+| --- | --- |
+| `domain` | Plain rules and arithmetic, unit-tested: reading days, goals, pace, history, reports |
+| `data` | Database, settings, backups, and book lookups |
+| `timer` | The clock, its notification and alarms |
+| `ui` | The app's screens and sheets |
+| `widget` | The home-screen widgets |
+
+Every tap goes through `TimerRepository`, the only code that changes the clock. Then the notification, alarms and widgets are redrawn from the database. [How Sessions saves battery](battery_optimization_guide.md) explains how the clock runs without a service.
+
 ## Signing a release
 
 Create `keystore.properties` in the project folder. Git ignores it, and it must never be committed.
